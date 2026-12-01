@@ -25,6 +25,8 @@ import {
   resolveRole,
   type Role,
   ROLES,
+  svisOf,
+  vlansWithParent,
   setDeviceGuest,
   setDeviceLabel,
   setDeviceRole,
@@ -44,12 +46,16 @@ import { DeviceGroupList } from "./GroupList";
 import { InterfaceList } from "./InterfaceList";
 import { LogicalIfList } from "./LogicalIfList";
 import { LoopbackList } from "./LoopbackList";
+import { SviList } from "./SviList";
 import { IssueList } from "./IssueList";
 
 const isRole = (value: string): value is Role => (ROLES as readonly string[]).includes(value);
 
 /** ループバックの欄を出すロール(ほかのロールでも、ループバックがあれば出す) */
 const LOOPBACK_ROLES: ReadonlySet<Role> = new Set(["router", "l3switch", "firewall"]);
+
+/** SVI の欄を出すロール(ほかのロールでも、SVI があれば出す) */
+const SVI_ROLES: ReadonlySet<Role> = new Set(["l2switch", "l3switch", "router", "firewall"]);
 const isGuestKind = (value: string): value is GuestKind =>
   (GUEST_KINDS as readonly string[]).includes(value);
 
@@ -223,12 +229,13 @@ export function DeviceInspector({ device }: { device: Device }) {
 
       {(role === "hypervisor" || bridgesOf(device).length > 0) && <BridgeList device={device} />}
       {(role === "hypervisor" ||
-        logicalIfsOf(device, "bond").length + logicalIfsOf(device, "vlan").length > 0) && (
+        logicalIfsOf(device, "bond").length + vlansWithParent(device).length > 0) && (
         <LogicalIfList device={device} />
       )}
       {(LOOPBACK_ROLES.has(role) || logicalIfsOf(device, "loopback").length > 0) && (
         <LoopbackList device={device} />
       )}
+      {(SVI_ROLES.has(role) || svisOf(device).length > 0) && <SviList device={device} />}
 
       <InterfaceList device={device} />
 

@@ -8,13 +8,16 @@ import {
   checkLogicalIfName,
   deviceIpLines,
   findLogicalIf,
+  addSvi,
   isLoopbackName,
+  isSviName,
   logicalIfsOf,
   logicalTypeOf,
   memberOwner,
   nextLogicalIfName,
   removeLogicalIf,
   renameLogicalIf,
+  svisOf,
   uplinkLabelLines,
   vlanInterface,
 } from "./logicalIfs";
@@ -227,5 +230,62 @@ devices:
     expect(logicalIfsOf(rt1(), "loopback")).toEqual(["router-id", "Lo1"]);
     removeLogicalIf(t, "rt1", "Lo1");
     expect(logicalIfsOf(rt1(), "loopback")).toEqual(["router-id"]);
+  });
+});
+
+describe("SVI(SPEC 4.3)", () => {
+  function loadText(source: string): Topology {
+    const result = parseTopology(source, { catalog: testCatalog });
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    return result.topology;
+  }
+
+  it("SVI の名前を見分ける", () => {
+    for (const name of ["Vlan10", "Vl10", "vlan10", "VLAN 10"]) expect(isSviName(name)).toBe(true);
+    for (const name of ["Gi0/0", "vlan", "Vlan10.5", "vmbr0.10", "vl"]) {
+      expect(isSviName(name)).toBe(false);
+    }
+  });
+
+  it("親の無い VLAN インターフェースが SVI。VLAN ID は名前(Vl10 も)から決め、IP は名前の下に出す", () => {
+    const t = loadText(`constella: 1
+devices:
+  core1:
+    model: generic-l3switch-48
+    interfaces:
+      Lo0: { ip: [ 10.255.0.1/32 ] }
+      Vlan10: { ip: [ 192.168.10.1/24 ] }
+      mgmt: { type: vlan, vlan: 99, ip: [ 10.99.0.1/24 ] }
+      Gi1/0/1.30: { type: vlan, ip: [ 10.30.0.1/24 ] }
+`);
+    const core1 = t.devices.get("core1");
+    if (!core1) throw new Error();
+    expect(logicalIfsOf(core1, "vlan")).toEqual(["Vl10", "mgmt", "Gi1/0/1.30"]);
+    expect(svisOf(core1)).toEqual(["Vl10", "mgmt"]);
+    const info = core1.interfaces.get("Vl10");
+    expect(info && vlanInterface("Vl10", info)).toEqual({ parent: undefined, vid: 10 });
+    expect(deviceIpLines(core1)).toEqual([
+      "Lo0 10.255.0.1/32",
+      "Vl10 192.168.10.1/24",
+      "mgmt 10.99.0.1/24",
+      "Gi1/0/1.30 10.30.0.1/24",
+    ]);
+  });
+
+  it("足すと Vlan<VLAN ID> に type: vlan を書く。名前を変えても、名前から決めていた VLAN ID は残す", () => {
+    const t = loadText(`constella: 1
+devices:
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      Vl10: { ip: [ 192.168.10.1/24 ] }
+`);
+    expect(addSvi(t, "sw1", 20, testCatalog)).toBe("Vlan20");
+    expect(addSvi(t, "sw1", 10, testCatalog)).toBeUndefined();
+    const sw1 = () => t.devices.get("sw1");
+    expect(sw1()?.interfaces.get("Vlan20")?.type).toBe("vlan");
+    expect(renameLogicalIf(t, "sw1", "Vl10", "users")).toBe("users");
+    expect(sw1()?.interfaces.get("users")).toMatchObject({ type: "vlan", vlan: 10 });
+    expect(svisOf(sw1())).toEqual(["users", "Vlan20"]);
   });
 });

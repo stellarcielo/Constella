@@ -447,7 +447,7 @@ devices:
     expect(issues[1].message).toContain("ブリッジ(vmbr0)");
   });
 
-  it("VLAN インターフェースの親が無い・分からない、VLAN ID が分からない・範囲外", () => {
+  it("VLAN インターフェースの親が無い、VLAN ID が分からない・範囲外", () => {
     const { issues } = check(`constella: 1
 devices:
   pve1:
@@ -461,12 +461,35 @@ devices:
       ["error", "unknown-interface"],
       ["error", "invalid-vlan-interface"],
       ["error", "invalid-vlan-interface"],
-      ["error", "invalid-vlan-interface"],
     ]);
     expect(issues[0].message).toContain("親の IF「vmbr9」");
-    expect(issues[1].message).toContain("親の IF が分かりません");
-    expect(issues[2].message).toContain("VLAN ID が分かりません");
-    expect(issues[3].message).toContain("5000");
+    // 親の無い mgmt は SVI。VLAN ID だけが分からない
+    expect(issues[1].message).toBe(
+      "pve1 の VLAN インターフェース mgmt の VLAN ID が分かりません(名前を「親.VLAN ID」か「Vlan10」の形にするか、vlan を書いてください)",
+    );
+    expect(issues[2].message).toContain("5000");
+  });
+
+  it("SVI(親の無い VLAN インターフェース)は、名前でも type: vlan でも書け、モデルに無い名前でもよい(SPEC 4.3)", () => {
+    const { issues } = check(`constella: 1
+devices:
+  sw1:
+    model: cisco-c2960-24tt-l
+    interfaces:
+      Vlan1: { ip: [ 192.168.1.10/24 ] }
+      Vl20: { type: vlan, ip: [ 192.168.20.1/24 ] }
+      mgmt: { type: vlan, vlan: 99 }
+      Vlan5000: { ip: [ 10.0.0.1/24 ] }
+  rt1: { model: generic-router-4 }
+links:
+  - { a: rt1:Gi0/0, b: sw1:Vlan1 }
+`);
+    expect(summary(issues)).toEqual([
+      ["error", "invalid-vlan-interface"],
+      ["error", "invalid-logical-link"],
+    ]);
+    expect(issues[0].message).toContain("Vl5000 の VLAN ID(5000)");
+    expect(issues[1].message).toBe("sw1:Vl1 は VLAN インターフェースなので、リンクはつなげません");
   });
 });
 

@@ -13,9 +13,25 @@ export function isLoopbackName(name: string): boolean {
   return /^lo(\d+(\.\d+)?)?$/.test(ifNameKey(name));
 }
 
-/** IF の種類。type が無くても、名前がループバックの名前ならループバック。物理的な IF なら undefined */
+/**
+ * SVI の名前か(SPEC 4.3): Vlan10・Vl10(Cisco など)、vlan10。
+ * この名前の IF は、type を書かなくても VLAN インターフェース(親が無ければ SVI)とみなす
+ */
+export function isSviName(name: string): boolean {
+  return /^vl\d+$/.test(ifNameKey(name));
+}
+
+/** 名前だけで決まる IF の種類(ループバック・SVI の名前)。決まらなければ undefined */
+function typeByName(name: string): LogicalIfType | undefined {
+  return isLoopbackName(name) ? "loopback" : isSviName(name) ? "vlan" : undefined;
+}
+
+/**
+ * IF の種類。type が無くても、名前がループバック・SVI の名前なら、ループバック・VLAN インターフェース。
+ * 物理的な IF なら undefined
+ */
 export function ifTypeOf(name: string, info: InterfaceInfo): LogicalIfType | undefined {
-  return info.type ?? (isLoopbackName(name) ? "loopback" : undefined);
+  return info.type ?? typeByName(name);
 }
 
 /** 論理的な IF の名前(YAML に書いた順) */
@@ -44,11 +60,26 @@ export function findLogicalIf(
 }
 
 /**
- * IF の種類。interfaces に書いた論理的な IF と、interfaces に書いていなくてもループバックの名前の IF
- * (リンクに書かれた Lo0 など)。物理的な IF なら undefined
+ * IF の種類。interfaces に書いた論理的な IF と、interfaces に書いていなくてもループバック・SVI の名前の IF
+ * (リンクに書かれた Lo0・Vlan10 など)。物理的な IF なら undefined
  */
 export function logicalTypeOf(device: Device | undefined, name: string): LogicalIfType | undefined {
-  return findLogicalIf(device, name)?.type ?? (isLoopbackName(name) ? "loopback" : undefined);
+  return findLogicalIf(device, name)?.type ?? typeByName(name);
+}
+
+/** 親のある VLAN インターフェース(SVI でないもの)の名前(YAML に書いた順) */
+export function vlansWithParent(device: Device | undefined): string[] {
+  const svis = new Set(svisOf(device));
+  return logicalIfsOf(device, "vlan").filter((name) => !svis.has(name));
+}
+
+/** SVI(親の無い VLAN インターフェース。SPEC 4.3)の名前(YAML に書いた順) */
+export function svisOf(device: Device | undefined): string[] {
+  if (!device) return [];
+  return logicalIfsOf(device, "vlan").filter((name) => {
+    const info = device.interfaces.get(name);
+    return info !== undefined && vlanInterface(name, info).parent === undefined;
+  });
 }
 
 /** IF を members に書いている論理的な IF(bond・ブリッジ)。except は数えない */
@@ -74,14 +105,15 @@ export function bondOf(device: Device | undefined, name: string): string | undef
 
 /**
  * VLAN インターフェースの親と VLAN ID(SPEC 4.3)。vlan-raw-device と vlan が無ければ、名前から決める
- * (`親.VLAN ID` なら両方、`vlan10` の形なら VLAN ID)。決められなければ undefined
+ * (`親.VLAN ID` なら両方、`vlan10`・`Vlan10`・`Vl10` の形なら VLAN ID)。決められなければ undefined。
+ * 親が無ければ SVI
  */
 export function vlanInterface(
   name: string,
   info: InterfaceInfo,
 ): { parent?: string; vid?: number } {
   const dotted = /^(.+)\.(\d+)$/.exec(name);
-  const named = /^vlan(\d+)$/i.exec(name);
+  const named = /^(?:vlan|vl)(\d+)$/i.exec(name);
   const fromName = dotted ? Number(dotted[2]) : named ? Number(named[1]) : undefined;
   return { parent: info.vlanRawDevice ?? dotted?.[1], vid: info.vlan ?? fromName };
 }
@@ -134,8 +166,17 @@ export function renameLogicalIf(
   const found = findLogicalIf(device, oldName);
   if (!device || !found) return undefined;
   const name = newName.trim();
-  // 名前で見分けていたループバックは、ループバックの名前でなくなっても、ループバックのままにする
-  if (found.type === "loopback" && !isLoopbackName(name)) found.info.type = "loopback";
+  const { info } = found;
+  // 名前で見分けていたループバック・SVI は、その名前でなくなっても、同じ種類のままにする
+  if (info.type === undefined && typeByName(name) !== found.type) info.type = found.type;
+  // VLAN インターフェースの親と VLAN ID を名前から決めていて、新しい名前から決まらなければ、項目に書いて残す
+  if (found.type === "vlan") {
+    const before = vlanInterface(found.name, info);
+    const after = vlanInterface(name, info);
+    if (before.parent !== undefined && after.parent === undefined)
+      info.vlanRawDevice = before.parent;
+    if (before.vid !== undefined && after.vid === undefined) info.vlan = before.vid;
+  }
   const oldKey = ifNameKey(found.name);
   const rename = (n: string) => (ifNameKey(n) === oldKey ? name : n);
   device.interfaces = new Map([...device.interfaces].map(([n, info]) => [rename(n), info]));
@@ -195,6 +236,24 @@ export function addLoopback(
   if (!d) return undefined;
   const name = nextLogicalIfName(d, "Lo", catalog);
   d.interfaces.set(name, { type: "loopback", extra: {} });
+  return name;
+}
+
+/**
+ * SVI(親の無い VLAN インターフェース)を足し、その名前(`Vlan10` など)を返す。VLAN ID は名前で表し、
+ * 名前を変えても VLAN インターフェースのままにするため type も書く。名前が使われていれば undefined
+ */
+export function addSvi(
+  t: Topology,
+  device: string,
+  vid: number,
+  catalog: ModelCatalog,
+): string | undefined {
+  const d = t.devices.get(device);
+  if (!d) return undefined;
+  const name = `Vlan${vid}`;
+  if (usedNames(d, catalog).has(ifNameKey(name))) return undefined;
+  d.interfaces.set(name, { type: "vlan", extra: {} });
   return name;
 }
 

@@ -5,7 +5,7 @@
 import { findBridge } from "./bridges";
 import { interfaceInfo } from "./ifLabel";
 import { ifNameKey } from "./ifname";
-import { findLogicalIf, logicalIfsOf, vlanInterface } from "./logicalIfs";
+import { findLogicalIf, ifTypeOf, logicalIfsOf, svisOf, vlanInterface } from "./logicalIfs";
 import { zoneHosts, zoneOfVnet } from "./sdn";
 import type { Device, Endpoint, InterfaceInfo, ModelCatalog, Topology } from "./types";
 
@@ -59,6 +59,31 @@ export function checkVlanList(text: string): string | undefined {
 
 export function vlanRangesHave(ranges: VlanRanges, vid: number): boolean {
   return ranges.some(([from, to]) => from <= vid && vid <= to);
+}
+
+/**
+ * 次に足す SVI の VLAN ID(SPEC 4.3)。機器のポート(物理的な IF)の vlan と vlans に書いた VLAN のうち、
+ * まだ SVI の無い小さいもの。無ければ、SVI の無い 1 からの番号(vlans の all・範囲は数えない)
+ */
+export function nextSviVlan(device: Device): number {
+  const taken = new Set(
+    svisOf(device).map((name) => {
+      const info = device.interfaces.get(name);
+      return info && vlanInterface(name, info).vid;
+    }),
+  );
+  const used: number[] = [];
+  for (const [name, info] of device.interfaces) {
+    if (ifTypeOf(name, info) !== undefined) continue;
+    if (info.vlan !== undefined) used.push(info.vlan);
+    const ranges = info.vlans === undefined ? undefined : parseVlanList(info.vlans);
+    for (const [from, to] of ranges ?? []) if (from === to) used.push(from);
+  }
+  const fromPorts = used.filter((v) => !taken.has(v)).sort((a, b) => a - b)[0];
+  if (fromPorts !== undefined) return fromPorts;
+  let vid = VLAN_ID_MIN;
+  while (taken.has(vid) && vid < VLAN_ID_MAX) vid++;
+  return vid;
 }
 
 /** VLAN ID を小さい順に「10,20,30-32」の形で書く(3 つ以上続けば範囲にする) */

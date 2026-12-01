@@ -140,23 +140,17 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
     const owners = new Map<string, string>();
     for (const [name, info] of device.interfaces) {
       const target: IssueTarget = { kind: "interface", device: device.id, name };
-      if (info.type === "vlan") {
+      if (ifTypeOf(name, info) === "vlan") {
+        // 親が無ければ SVI(機器の中の、その VLAN の IP。SPEC 4.3)なので、親は確かめない
         const { parent, vid } = vlanInterface(name, info);
-        if (parent === undefined) {
-          add(
-            "error",
-            "invalid-vlan-interface",
-            `${device.id} の VLAN インターフェース ${name} の親の IF が分かりません(名前を「親.VLAN ID」の形にするか、vlan-raw-device を書いてください)`,
-            target,
-          );
-        } else if (logicalTypeOf(device, parent) === "loopback") {
+        if (parent !== undefined && logicalTypeOf(device, parent) === "loopback") {
           add(
             "error",
             "invalid-vlan-interface",
             `${device.id} の VLAN インターフェース ${name} の親に、ループバック(${parent})はできません`,
             target,
           );
-        } else if (!exists(parent)) {
+        } else if (parent !== undefined && !exists(parent)) {
           add(
             "error",
             "unknown-interface",
@@ -169,7 +163,7 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
             "error",
             "invalid-vlan-interface",
             vid === undefined
-              ? `${device.id} の VLAN インターフェース ${name} の VLAN ID が分かりません(名前を「親.VLAN ID」か「vlan10」の形にするか、vlan を書いてください)`
+              ? `${device.id} の VLAN インターフェース ${name} の VLAN ID が分かりません(名前を「親.VLAN ID」か「Vlan10」の形にするか、vlan を書いてください)`
               : `${device.id} の VLAN インターフェース ${name} の VLAN ID(${vid})は 1〜4094 の範囲にしてください`,
             target,
           );

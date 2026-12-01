@@ -1,4 +1,4 @@
-// ホストの bond と VLAN インターフェース(SPEC 4.6・フェーズ4-3 Q3)。行を開くと編集できる。
+// ホストの bond と、親のある VLAN インターフェース(SPEC 4.6・フェーズ4-3 Q3)。行を開くと編集できる。
 // キャンバスには箱を置かず、ラベルに出す(ブリッジは BridgeInspector で編集する)。
 
 import { useState } from "react";
@@ -21,6 +21,7 @@ import {
   updateInterface,
   vlanInterface,
   vlanParentCandidates,
+  vlansWithParent,
 } from "../../core";
 import { topologyStore, useTopology } from "../../store";
 import { useIfNameFormatter } from "../ifNames";
@@ -40,7 +41,8 @@ export function LogicalIfList({ device }: { device: Device }) {
   const show = useIfNameFormatter();
   const [open, setOpen] = useState<string | null>(null);
   const edit = topologyStore.getState().edit;
-  const items = [...logicalIfsOf(device, "bond"), ...logicalIfsOf(device, "vlan")];
+  // 親の無い VLAN インターフェース(SVI)は、SVI の欄に出す
+  const items = [...logicalIfsOf(device, "bond"), ...vlansWithParent(device)];
 
   const add = (type: "bond" | "vlan") => {
     // VLAN インターフェースの親は、最初のブリッジ(無ければ bond、物理的な IF)にしておく

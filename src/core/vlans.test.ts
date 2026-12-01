@@ -5,6 +5,7 @@ import { endpointToString } from "./topology";
 import {
   checkVlanList,
   formatVlanIds,
+  nextSviVlan,
   parseVlanList,
   portVlanMode,
   vlanBlocks,
@@ -269,5 +270,31 @@ sdn:
     ]);
     // ゾーンのホストでなければ確かめない
     expect(blocks(guest, sdn(", nodes: []"))).toEqual(["sw1:Gi0/3 access 40 ← pve1:q1=40"]);
+  });
+});
+
+describe("nextSviVlan(SPEC 4.3)", () => {
+  function device(interfaces: string) {
+    const result = parseTopology(
+      `constella: 1\ndevices:\n  sw1:\n    model: generic-l2switch-24\n    interfaces:\n${interfaces}`,
+      { catalog: testCatalog },
+    );
+    const sw1 = result.ok ? result.topology.devices.get("sw1") : undefined;
+    if (!sw1) throw new Error(JSON.stringify(result));
+    return sw1;
+  }
+
+  it("ポートの VLAN のうち、まだ SVI の無い小さいもの(範囲と all は数えない)", () => {
+    const sw1 = device(`      Gi0/1: { mode: access, vlan: 30 }
+      Gi0/2: { mode: trunk, vlans: "20,30,100-200" }
+      Gi0/3: { mode: trunk, vlans: all }
+      Vlan20: { ip: [ 192.168.20.1/24 ] }
+`);
+    expect(nextSviVlan(sw1)).toBe(30);
+  });
+
+  it("ポートに VLAN が無ければ、SVI の無い 1 からの番号", () => {
+    expect(nextSviVlan(device("      Gi0/1: { description: x }\n"))).toBe(1);
+    expect(nextSviVlan(device("      Vlan1: {}\n      Vl2: {}\n"))).toBe(3);
   });
 });

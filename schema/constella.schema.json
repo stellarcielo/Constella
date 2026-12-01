@@ -174,7 +174,7 @@
         },
         "mode": { "$ref": "#/definitions/interfaceMode" },
         "vlan": {
-          "description": "access のときの VLAN ID(1〜4094)。ゲストの IF では VLAN タグ(Proxmox VE の tag)、VLAN インターフェースではその VLAN ID",
+          "description": "access のときの VLAN ID(1〜4094)。ゲストの IF では VLAN タグ(Proxmox VE の tag)、VLAN インターフェース・SVI ではその VLAN ID(名前が Vlan10・vlan10 の形なら省略できる)",
           "type": "integer",
           "minimum": 1,
           "maximum": 4094
@@ -226,7 +226,7 @@
           ]
         },
         "type": {
-          "description": "論理的な IF の種類: bond / bridge(ブリッジ。ホストの中の仮想スイッチ)/ vlan(VLAN インターフェース)/ loopback(ループバック。IP は機器の名前の下に出し、リンクはつなげない)。省略すると物理的な IF。ただし Loopback0・Lo0・lo・lo0 のようなループバックの名前なら、省略してもループバック。type を書いた IF は、モデルに無い名前でも使える",
+          "description": "論理的な IF の種類: bond / bridge(ブリッジ。ホストの中の仮想スイッチ)/ vlan(VLAN インターフェース。親が無ければ SVI)/ loopback(ループバック)。ループバック・SVI の IP は機器の名前の下に出し、リンクはつなげない。省略すると物理的な IF。ただし Loopback0・Lo0・lo・lo0 のようなループバックの名前ならループバック、Vlan10・Vl10・vlan10 のような名前なら VLAN インターフェース(SVI)。type を書いた IF は、モデルに無い名前でも使える",
           "type": "string",
           "enum": ["bond", "bridge", "vlan", "loopback"]
         },
@@ -254,7 +254,7 @@
           "type": "boolean"
         },
         "vlan-raw-device": {
-          "description": "VLAN インターフェースの親の IF。名前が「親.VLAN ID」(vmbr0.10)なら省略できる",
+          "description": "VLAN インターフェースの親の IF。名前が「親.VLAN ID」(vmbr0.10)なら省略できる。親の無い VLAN インターフェースは SVI(機器の中の、その VLAN の IP)",
           "type": "string",
           "minLength": 1
         }
