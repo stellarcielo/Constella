@@ -183,10 +183,10 @@ export function vlanBlocks(t: Topology, catalog: ModelCatalog): VlanBlock[] {
     seen.add(key);
     const logical = findLogicalIf(device, name);
     // members の VLAN インターフェースの中では、タグが内側に包まれるので、その先は確かめない
-    if (logical?.info.type === "vlan") return;
+    if (logical?.type === "vlan") return;
     if (logical) {
       let pass = vids;
-      if (logical.info.type === "bridge" && logical.info.vlanAware === true) {
+      if (logical.type === "bridge" && logical.info.vlanAware === true) {
         const allowed = logical.info.vlans ?? BRIDGE_VLANS_DEFAULT;
         const ranges = parseVlanList(allowed);
         if (ranges) {
@@ -238,7 +238,7 @@ export function vlanBlocks(t: Topology, catalog: ModelCatalog): VlanBlock[] {
       if (parent === undefined || vid === undefined || vid < VLAN_ID_MIN || vid > VLAN_ID_MAX) {
         continue; // 親や VLAN ID が分からなければ、エラーで知らせる
       }
-      if (findLogicalIf(device, parent)?.info.type === "vlan") continue;
+      if (findLogicalIf(device, parent)?.type === "vlan") continue;
       walk(device, parent, { device: device.id, iface: name }, [vid], new Set());
     }
   }

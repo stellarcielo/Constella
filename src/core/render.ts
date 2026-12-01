@@ -17,7 +17,7 @@ import { resolveIcon, ROLE_ICON_SVG, ROLE_ICON_VIEWBOX } from "./icons";
 import { type IfLabel, ifLabel, ifLabelLines, interfaceInfo } from "./ifLabel";
 import { expandIfName } from "./ifname";
 import { labelKey } from "./labelLayout";
-import { bondOf, bridgeIpLines, hostIpLines, uplinkLabelLines } from "./logicalIfs";
+import { bondOf, bridgeIpLines, deviceIpLines, uplinkLabelLines } from "./logicalIfs";
 import {
   estimateLabelSize,
   estimateNameWidth,
@@ -409,7 +409,7 @@ export function renderSvg(
   // ホストの名前の下に出す行(bond などの IP。フェーズ4-3 Q1)。リンクのラベルはこの行も避ける
   const ipLinesOf = (id: string) => {
     const device = t.devices.get(id);
-    return labelOptions.showIp && device ? hostIpLines(device, ipText(id)) : [];
+    return labelOptions.showIp && device ? deviceIpLines(device, ipText(id)) : [];
   };
   const detailsOf = (id: string): NameDetails | undefined => nameDetails(ipLinesOf(id));
   // ブリッジの箱の下の行(ブリッジは IP、VNet は tag と subnets)

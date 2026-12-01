@@ -46,7 +46,7 @@ import {
   findModel,
   type Guide,
   guestDropTarget,
-  hostIpLines,
+  deviceIpLines,
   type Issue,
   type IssueTarget,
   interfaceInfo,
@@ -552,7 +552,7 @@ function buildNodes(
         guest,
         host: device.host,
         vmid: device.vmid,
-        ipLines: hostIpLines(device, ipText(device.id)),
+        ipLines: deviceIpLines(device, ipText(device.id)),
         problem: problems.get(device.id),
       },
     };

@@ -43,9 +43,13 @@ import { CommitInput, Field } from "./fields";
 import { DeviceGroupList } from "./GroupList";
 import { InterfaceList } from "./InterfaceList";
 import { LogicalIfList } from "./LogicalIfList";
+import { LoopbackList } from "./LoopbackList";
 import { IssueList } from "./IssueList";
 
 const isRole = (value: string): value is Role => (ROLES as readonly string[]).includes(value);
+
+/** ループバックの欄を出すロール(ほかのロールでも、ループバックがあれば出す) */
+const LOOPBACK_ROLES: ReadonlySet<Role> = new Set(["router", "l3switch", "firewall"]);
 const isGuestKind = (value: string): value is GuestKind =>
   (GUEST_KINDS as readonly string[]).includes(value);
 
@@ -221,6 +225,9 @@ export function DeviceInspector({ device }: { device: Device }) {
       {(role === "hypervisor" ||
         logicalIfsOf(device, "bond").length + logicalIfsOf(device, "vlan").length > 0) && (
         <LogicalIfList device={device} />
+      )}
+      {(LOOPBACK_ROLES.has(role) || logicalIfsOf(device, "loopback").length > 0) && (
+        <LoopbackList device={device} />
       )}
 
       <InterfaceList device={device} />

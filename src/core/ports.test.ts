@@ -240,6 +240,48 @@ devices:
   });
 });
 
+describe("ループバック(SPEC 4.3)", () => {
+  const text = `constella: 1
+devices:
+  rt1:
+    model: generic-router-4
+    interfaces:
+      Loopback0: { ip: [ 10.255.0.1/32 ] }
+      rid: { type: loopback }
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      lo: { ip: [ 127.0.0.1/8 ] }
+      vmbr0: { type: bridge }
+links:
+  - { a: rt1:Lo1, b: pve1:eno1 }
+`;
+
+  it("ループバックに印を付ける(ポート選択に出さない)。リンクに書かれただけのループバックの名前も", () => {
+    const t = load(text);
+    const entries = listDevicePorts(device(t, "rt1"), t, testCatalog);
+    expect(entries.filter((e) => e.logical).map((e) => [e.name, e.logical])).toEqual([
+      ["Lo0", "loopback"],
+      ["rid", "loopback"],
+      ["Lo1", "loopback"],
+    ]);
+  });
+
+  it("bond・ブリッジの members と、VLAN インターフェースの親の候補にしない", () => {
+    const t = load(text);
+    const pve1 = device(t, "pve1");
+    expect(bondMemberCandidates(pve1, t, testCatalog)).toEqual(["eno1", "eno2", "eno3", "eno4"]);
+    expect(bridgeMemberCandidates(pve1, t, testCatalog)).toEqual(["eno1", "eno2", "eno3", "eno4"]);
+    expect(vlanParentCandidates(pve1, t, testCatalog)).toEqual([
+      "eno1",
+      "eno2",
+      "eno3",
+      "eno4",
+      "vmbr0",
+    ]);
+  });
+});
+
 describe("SDN の VNet(フェーズ4-6)", () => {
   const t = load(`constella: 1
 devices:

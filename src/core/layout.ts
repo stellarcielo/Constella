@@ -7,6 +7,8 @@ import { allBridges, BRIDGE_NODE_SIZE, bridgeKey, findHostBridge, hostBridges } 
 import { roundPosition } from "./edit";
 import { DEVICE_BOX, GROUP_LABEL_BAND, GROUP_NEST_GAP, GROUP_PADDING } from "./groupFrames";
 import { hostTree } from "./hosts";
+import { NAME_DETAIL_LINE } from "./linkGeometry";
+import { deviceIpLines } from "./logicalIfs";
 import { resolveRole } from "./topology";
 import type { ModelCatalog, Position, Role, Topology } from "./types";
 
@@ -103,10 +105,19 @@ export async function computeLayout(
   const isBlock = (id: string) => guestsOf(id).length > 0 || bridgesOfHost(id).length > 0;
   const nodeIdOf = (id: string) => (isBlock(id) ? blockId(id) : id);
 
-  const leaf = (id: string, partition: number, leafSize = size): ElkNode => ({
+  /**
+   * 機器の大きさ。名前の下に IP の行(ループバック・bond など。SPEC 7.3)があれば、その分だけ高くする
+   * (すぐ下の線の IF 名ラベルと重ならないように)
+   */
+  const sizeOf = (id: string) => {
+    const device = t.devices.get(id);
+    const lines = device ? deviceIpLines(device).length : 0;
+    return lines > 0 ? { width: size.width, height: size.height + lines * NAME_DETAIL_LINE } : size;
+  };
+  const leaf = (id: string, partition: number, leafSize = sizeOf(id)): ElkNode => ({
     id,
     ...leafSize,
-    layoutOptions: { "elk.partitioning.partition": String(partition) },
+    layoutOptions: { "elk.partitioning.partition": String(partition), "elk.alignment": "TOP" },
   });
   /** 内側にあるかたまりの段数(枠の入れ子の余白を取るため) */
   const depthOf = (id: string): number =>

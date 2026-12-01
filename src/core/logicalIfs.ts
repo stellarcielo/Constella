@@ -1,27 +1,54 @@
-// 論理的な IF(ホストの interfaces に type を書いた IF。SPEC 4.6)。
-// bond と VLAN インターフェースはキャンバスに箱を置かず、ラベルに出す(ブリッジの箱は bridges.ts)。
+// 論理的な IF(interfaces に type を書いた IF と、ループバックの名前の IF。SPEC 4.3・4.6)。
+// bond・VLAN インターフェース・ループバックはキャンバスに箱を置かず、ラベルに出す(ブリッジの箱は bridges.ts)。
 
 import { ifNameKey } from "./ifname";
 import { findModel } from "./topology";
 import type { Device, InterfaceInfo, LogicalIfType, ModelCatalog, Topology } from "./types";
 
+/**
+ * ループバックの名前か(SPEC 4.3): Loopback0・Lo0(Cisco など)、lo(Linux)、lo0(BSD など)、lo0.0(Junos)。
+ * この名前の IF は、type を書かなくてもループバックとみなす
+ */
+export function isLoopbackName(name: string): boolean {
+  return /^lo(\d+(\.\d+)?)?$/.test(ifNameKey(name));
+}
+
+/** IF の種類。type が無くても、名前がループバックの名前ならループバック。物理的な IF なら undefined */
+export function ifTypeOf(name: string, info: InterfaceInfo): LogicalIfType | undefined {
+  return info.type ?? (isLoopbackName(name) ? "loopback" : undefined);
+}
+
 /** 論理的な IF の名前(YAML に書いた順) */
 export function logicalIfsOf(device: Device | undefined, type: LogicalIfType): string[] {
   if (!device) return [];
-  return [...device.interfaces].filter(([, info]) => info.type === type).map(([name]) => name);
+  return [...device.interfaces]
+    .filter(([name, info]) => ifTypeOf(name, info) === type)
+    .map(([name]) => name);
 }
 
-/** IF が論理的な IF なら、その表記と情報。長い名前・短い名前、大文字小文字の違いは同じとみなす */
+/**
+ * IF が論理的な IF なら、その表記と情報と種類。長い名前・短い名前、大文字小文字の違いは同じとみなす
+ * (interfaces に書いた IF だけ。書いていないループバックの名前は logicalTypeOf で見分ける)
+ */
 export function findLogicalIf(
   device: Device | undefined,
   name: string,
-): { name: string; info: InterfaceInfo } | undefined {
+): { name: string; info: InterfaceInfo; type: LogicalIfType } | undefined {
   if (!device) return undefined;
   const key = ifNameKey(name);
   for (const [n, info] of device.interfaces) {
-    if (info.type !== undefined && ifNameKey(n) === key) return { name: n, info };
+    const type = ifTypeOf(n, info);
+    if (type !== undefined && ifNameKey(n) === key) return { name: n, info, type };
   }
   return undefined;
+}
+
+/**
+ * IF の種類。interfaces に書いた論理的な IF と、interfaces に書いていなくてもループバックの名前の IF
+ * (リンクに書かれた Lo0 など)。物理的な IF なら undefined
+ */
+export function logicalTypeOf(device: Device | undefined, name: string): LogicalIfType | undefined {
+  return findLogicalIf(device, name)?.type ?? (isLoopbackName(name) ? "loopback" : undefined);
 }
 
 /** IF を members に書いている論理的な IF(bond・ブリッジ)。except は数えない */
@@ -107,6 +134,8 @@ export function renameLogicalIf(
   const found = findLogicalIf(device, oldName);
   if (!device || !found) return undefined;
   const name = newName.trim();
+  // 名前で見分けていたループバックは、ループバックの名前でなくなっても、ループバックのままにする
+  if (found.type === "loopback" && !isLoopbackName(name)) found.info.type = "loopback";
   const oldKey = ifNameKey(found.name);
   const rename = (n: string) => (ifNameKey(n) === oldKey ? name : n);
   device.interfaces = new Map([...device.interfaces].map(([n, info]) => [rename(n), info]));
@@ -153,6 +182,19 @@ export function addBond(t: Topology, host: string, catalog: ModelCatalog): strin
   if (!device) return undefined;
   const name = nextLogicalIfName(device, "bond", catalog);
   device.interfaces.set(name, { type: "bond", extra: {} });
+  return name;
+}
+
+/** ループバックを足し、その名前を返す(Lo0, Lo1 …。名前を変えてもループバックのままにするため type も書く) */
+export function addLoopback(
+  t: Topology,
+  device: string,
+  catalog: ModelCatalog,
+): string | undefined {
+  const d = t.devices.get(device);
+  if (!d) return undefined;
+  const name = nextLogicalIfName(d, "Lo", catalog);
+  d.interfaces.set(name, { type: "loopback", extra: {} });
   return name;
 }
 
@@ -208,16 +250,21 @@ export function bridgeIpLines(device: Device, bridge: string, ipText = plainIp):
 }
 
 /**
- * ホストの名前の下に出す行。bond の IP と、ブリッジ以外(bond・物理的な IF など)の上の
- * VLAN インターフェースの IP
+ * 機器の名前の下に出す行(「Lo0 10.255.0.1/32」の形)。ループバックの IP、bond の IP と、
+ * ブリッジ以外(bond・物理的な IF など)の上の VLAN インターフェースの IP
  */
-export function hostIpLines(device: Device, ipText = plainIp): string[] {
-  const bonds = logicalIfsOf(device, "bond").flatMap((name) =>
-    (device.interfaces.get(name)?.ip ?? []).map((ip) => `${name} ${ipText(ip)}`),
-  );
+export function deviceIpLines(device: Device, ipText = plainIp): string[] {
+  const named = (type: "loopback" | "bond") =>
+    logicalIfsOf(device, type).flatMap((name) =>
+      (device.interfaces.get(name)?.ip ?? []).map((ip) => `${name} ${ipText(ip)}`),
+    );
   const onBridge = (parent: string | undefined) =>
-    parent !== undefined && findLogicalIf(device, parent)?.info.type === "bridge";
-  return [...bonds, ...vlanIpLines(device, (parent) => !onBridge(parent), ipText)];
+    parent !== undefined && findLogicalIf(device, parent)?.type === "bridge";
+  return [
+    ...named("loopback"),
+    ...named("bond"),
+    ...vlanIpLines(device, (parent) => !onBridge(parent), ipText),
+  ];
 }
 
 /**
@@ -233,7 +280,7 @@ export function uplinkLabelLines(
   if (members.length === 0) return [];
   const bonds = members.flatMap((member) => {
     const bond = findLogicalIf(device, member);
-    if (bond?.info.type !== "bond" || !bond.info.members?.length) return [];
+    if (bond?.type !== "bond" || !bond.info.members?.length) return [];
     const mode = bond.info.bondMode ? `(${bond.info.bondMode})` : "";
     return [`${bond.info.members.map(show).join(" + ")}${mode}`];
   });

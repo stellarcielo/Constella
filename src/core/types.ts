@@ -37,8 +37,8 @@ export type Media = (typeof MEDIA)[number];
 export const INTERFACE_MODES = ["access", "trunk", "routed"] as const;
 export type InterfaceMode = (typeof INTERFACE_MODES)[number];
 
-/** 論理的な IF の種類(SPEC 4.6): bond・ブリッジ・VLAN インターフェース */
-export const LOGICAL_IF_TYPES = ["bond", "bridge", "vlan"] as const;
+/** 論理的な IF の種類(SPEC 4.3・4.6): bond・ブリッジ・VLAN インターフェース・ループバック */
+export const LOGICAL_IF_TYPES = ["bond", "bridge", "vlan", "loopback"] as const;
 export type LogicalIfType = (typeof LOGICAL_IF_TYPES)[number];
 
 /** bond のモード(Linux の bonding のモード。SPEC 4.3) */

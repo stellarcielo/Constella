@@ -1,7 +1,7 @@
 // ポートの使用状況と、ポート選択に出す一覧(SPEC 7.2)。
 
 import { bridgeLinks, findHostBridge } from "./bridges";
-import { findLogicalIf } from "./logicalIfs";
+import { logicalTypeOf } from "./logicalIfs";
 import { ifNameKey, normalizeIfName } from "./ifname";
 import { findVnet, hostVnets } from "./sdn";
 import { findModel } from "./topology";
@@ -97,15 +97,16 @@ export interface PortEntry {
   use?: PortUse;
   /** ブリッジ(SPEC 4.6)なら、つながっているリンクの本数。vnet は SDN の VNet か(フェーズ4-6) */
   bridge?: { links: number; vnet?: boolean };
-  /** bond・VLAN インターフェース(線をつながないので、ポート選択には出さない) */
-  logical?: "bond" | "vlan";
+  /** bond・VLAN インターフェース・ループバック(線をつながないので、ポート選択には出さない) */
+  logical?: "bond" | "vlan" | "loopback";
 }
 
 /**
  * デバイスのポート一覧。モデルのポートを定義順に並べ、
  * その後ろにモデルに無いが使われている IF(interfaces とリンクに書かれたもの)を出てきた順に並べ、
  * ゾーンのホストなら、使える VNet(SPEC 4.6)を最後に並べる。
- * ブリッジ・VNet は使用中にせず、つながっているリンクの本数を添える。bond・VLAN インターフェースには印を付ける。
+ * ブリッジ・VNet は使用中にせず、つながっているリンクの本数を添える。bond・VLAN インターフェース・ループバックには
+ * 印を付ける。
  * reserved は作りかけの接続で押さえているポート(自分自身へつなぐとき用)。
  */
 export function listDevicePorts(
@@ -156,8 +157,8 @@ export function listDevicePorts(
       });
       continue;
     }
-    const logical = findLogicalIf(device, name)?.info.type;
-    if (logical === "bond" || logical === "vlan") {
+    const logical = logicalTypeOf(device, name);
+    if (logical === "bond" || logical === "vlan" || logical === "loopback") {
       entries.push({ name, defined: false, logical });
       continue;
     }
@@ -169,7 +170,7 @@ export function listDevicePorts(
 
 /**
  * ブリッジの members にできる IF(SPEC 4.6)。物理的な IF(モデルのポートと、使われている IF)と、
- * bond・VLAN インターフェース。ブリッジは除く
+ * bond・VLAN インターフェース。ブリッジとループバックは除く
  */
 export function bridgeMemberCandidates(
   device: Device,
@@ -177,7 +178,7 @@ export function bridgeMemberCandidates(
   catalog: ModelCatalog,
 ): string[] {
   return listDevicePorts(device, t, catalog)
-    .filter((entry) => !entry.bridge)
+    .filter((entry) => !entry.bridge && entry.logical !== "loopback")
     .map((entry) => entry.name);
 }
 
@@ -188,10 +189,10 @@ export function bondMemberCandidates(device: Device, t: Topology, catalog: Model
     .map((entry) => entry.name);
 }
 
-/** VLAN インターフェースの親にできる IF(物理的な IF・bond・ブリッジ。VLAN インターフェースは除く) */
+/** VLAN インターフェースの親にできる IF(物理的な IF・bond・ブリッジ。VLAN インターフェースとループバックは除く) */
 export function vlanParentCandidates(device: Device, t: Topology, catalog: ModelCatalog): string[] {
   return listDevicePorts(device, t, catalog)
-    .filter((entry) => entry.logical !== "vlan")
+    .filter((entry) => entry.logical !== "vlan" && entry.logical !== "loopback")
     .map((entry) => entry.name);
 }
 

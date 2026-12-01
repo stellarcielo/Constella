@@ -364,6 +364,70 @@ links:
     expect(issues[1].target).toEqual({ kind: "link", id: expect.any(String), end: "b" });
   });
 
+  it("ループバックは、モデルに無い名前でもよい(SPEC 4.3)", () => {
+    const { issues } = check(`constella: 1
+devices:
+  sw1:
+    model: cisco-c2960-24tt-l
+    interfaces:
+      Loopback0: { ip: [ 10.255.0.1/32 ] }
+      lo1: { ip: [ 10.255.0.2/32 ] }
+      router-id: { type: loopback, ip: [ 10.255.0.3/32 ] }
+      Gi0/9: { ip: [ 10.0.0.1/30 ] }
+`);
+    // モデルに無い物理的な IF(Gi0/9)だけ
+    expect(summary(issues)).toEqual([["error", "unknown-interface"]]);
+    expect(issues[0].message).toContain("Gi0/9");
+  });
+
+  it("ループバックにはリンクをつなげない(interfaces に書いていないループバックの名前も)", () => {
+    const { issues } = check(`constella: 1
+devices:
+  rt1:
+    model: generic-router-4
+    interfaces:
+      router-id: { type: loopback }
+  sw1:
+    model: cisco-c2960-24tt-l
+links:
+  - { a: rt1:router-id, b: sw1:Fa0/1 }
+  - { a: sw1:Loopback0, b: rt1:Gi0/0 }
+`);
+    expect(summary(issues)).toEqual([
+      ["error", "invalid-logical-link"],
+      ["error", "invalid-logical-link"],
+    ]);
+    expect(issues[0].message).toBe("rt1:router-id はループバックなので、リンクはつなげません");
+    expect(issues[1].message).toBe("sw1:Lo0 はループバックなので、リンクはつなげません");
+  });
+
+  it("ループバックは、bond・ブリッジの members にも、VLAN インターフェースの親にもできない", () => {
+    const { issues } = check(`constella: 1
+devices:
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      lo: {}
+      lo0: {}
+      bond0: { type: bond, members: [ lo ] }
+      vmbr0: { type: bridge, members: [ lo0 ] }
+      vlan10: { type: vlan, vlan-raw-device: lo }
+      lo2: { transceiver: 10GBASE-SR }
+`);
+    expect(summary(issues)).toEqual([
+      ["warning", "transceiver-port"],
+      ["error", "invalid-member"],
+      ["error", "invalid-member"],
+      ["error", "invalid-vlan-interface"],
+    ]);
+    expect(issues.map((i) => i.message)).toEqual([
+      "pve1 の lo2(ループバック)には、トランシーバを挿せません",
+      "pve1 の bond bond0 の members に、物理的でない IF(lo)は入れられません",
+      "pve1 のブリッジ vmbr0 の members に、ループバック(lo0)は入れられません",
+      "pve1 の VLAN インターフェース vlan10 の親に、ループバック(lo)はできません",
+    ]);
+  });
+
   it("bond に入れるのは物理的な IF だけ。ブリッジにブリッジは入れられない", () => {
     const { issues } = check(`constella: 1
 devices:

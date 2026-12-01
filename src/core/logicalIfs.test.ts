@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   addBond,
+  addLoopback,
   addVlanInterface,
   bondOf,
   bridgeIpLines,
   checkLogicalIfName,
+  deviceIpLines,
   findLogicalIf,
-  hostIpLines,
+  isLoopbackName,
   logicalIfsOf,
+  logicalTypeOf,
   memberOwner,
   nextLogicalIfName,
   removeLogicalIf,
@@ -135,7 +138,7 @@ describe("ラベル(フェーズ4-3 Q1・Q2)", () => {
   });
 
   it("ホストの名前の下には、bond の IP と、ブリッジ以外の上の VLAN インターフェースの IP", () => {
-    expect(hostIpLines(pve1(load()))).toEqual(["bond1 10.20.0.11/24", "vlan30 10.30.0.11/24"]);
+    expect(deviceIpLines(pve1(load()))).toEqual(["bond1 10.20.0.11/24", "vlan30 10.30.0.11/24"]);
   });
 
   it("IP の書き方を渡すと、どの IP の行にも使う(クラスタのネットワークの名前。フェーズ4-5)", () => {
@@ -144,7 +147,7 @@ describe("ラベル(フェーズ4-3 Q1・Q2)", () => {
       "192.168.1.2/24 (net)",
       "vmbr0.10 192.168.10.2/24 (net)",
     ]);
-    expect(hostIpLines(pve1(load()), mark)).toEqual([
+    expect(deviceIpLines(pve1(load()), mark)).toEqual([
       "bond1 10.20.0.11/24 (net)",
       "vlan30 10.30.0.11/24 (net)",
     ]);
@@ -159,5 +162,70 @@ describe("ラベル(フェーズ4-3 Q1・Q2)", () => {
     ]);
     device.interfaces.set("vmbr1", { type: "bridge", extra: {} });
     expect(uplinkLabelLines(device, "vmbr1")).toEqual([]);
+  });
+});
+
+describe("ループバック(SPEC 4.3)", () => {
+  function loadText(source: string): Topology {
+    const result = parseTopology(source, { catalog: testCatalog });
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    return result.topology;
+  }
+
+  it("ループバックの名前を見分ける", () => {
+    for (const name of ["Loopback0", "Lo0", "loopback 1", "LoopBack10", "lo", "lo0", "lo0.0"]) {
+      expect(isLoopbackName(name)).toBe(true);
+    }
+    for (const name of ["Gi0/0", "eth0", "lan", "log0", "local", "lo-net", "vlan10"]) {
+      expect(isLoopbackName(name)).toBe(false);
+    }
+  });
+
+  it("名前でも type: loopback でもループバック。名前の下の行は、ループバックを先に出す", () => {
+    const t = loadText(`constella: 1
+devices:
+  rt1:
+    model: generic-router-4
+    interfaces:
+      Loopback0: { ip: [ 10.255.0.1/32, "2001:db8::1/128" ] }
+      router-id: { type: loopback, ip: [ 10.255.0.11/32 ] }
+      Gi0/0: { ip: [ 10.0.0.1/30 ] }
+      bond0: { type: bond, ip: [ 10.1.0.1/24 ] }
+`);
+    const rt1 = t.devices.get("rt1");
+    expect(logicalIfsOf(rt1, "loopback")).toEqual(["Lo0", "router-id"]);
+    expect(findLogicalIf(rt1, "loopback0")).toMatchObject({ name: "Lo0", type: "loopback" });
+    expect(findLogicalIf(rt1, "Gi0/0")).toBeUndefined();
+    // interfaces に書いていないループバックの名前(リンクに書かれた Lo5 など)
+    expect(logicalTypeOf(rt1, "Lo5")).toBe("loopback");
+    expect(logicalTypeOf(rt1, "Gi0/1")).toBeUndefined();
+    expect(rt1 && deviceIpLines(rt1)).toEqual([
+      "Lo0 10.255.0.1/32",
+      "Lo0 2001:db8::1/128",
+      "router-id 10.255.0.11/32",
+      "bond0 10.1.0.1/24",
+    ]);
+  });
+
+  it("足すと Lo0 から空いている番号で、type: loopback を書く。名前を変えてもループバックのまま", () => {
+    const t = loadText(`constella: 1
+devices:
+  rt1:
+    model: generic-router-4
+    interfaces:
+      Lo0: { ip: [ 10.255.0.1/32 ] }
+`);
+    expect(addLoopback(t, "rt1", testCatalog)).toBe("Lo1");
+    const rt1 = () => t.devices.get("rt1");
+    expect(rt1()?.interfaces.get("Lo1")?.type).toBe("loopback");
+    // 名前で見分けていた Lo0 は、ループバックの名前でなくなるときに type を書く
+    expect(renameLogicalIf(t, "rt1", "Lo0", "router-id")).toBe("router-id");
+    expect(rt1()?.interfaces.get("router-id")).toMatchObject({
+      type: "loopback",
+      ip: ["10.255.0.1/32"],
+    });
+    expect(logicalIfsOf(rt1(), "loopback")).toEqual(["router-id", "Lo1"]);
+    removeLogicalIf(t, "rt1", "Lo1");
+    expect(logicalIfsOf(rt1(), "loopback")).toEqual(["router-id"]);
   });
 });

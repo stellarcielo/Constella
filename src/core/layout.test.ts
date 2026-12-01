@@ -50,6 +50,28 @@ describe("computeLayout", () => {
     expect(gap(await computeLayout(t, testCatalog))).toBe(96 + 130);
   });
 
+  it("名前の下に IP の行(ループバックなど)がある機器は、その分だけ下の段を離す。同じ段の機器は上でそろえる", async () => {
+    const pos = await computeLayout(
+      load(`constella: 1
+devices:
+  rt1:
+    model: generic-router-4
+    interfaces:
+      Lo0: { ip: [ 10.255.0.1/32, "2001:db8::1/128" ] }
+  rt2: { model: generic-router-4 }
+  sw1: { model: generic-l2switch-24 }
+links:
+  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }
+  - { a: rt2:Gi0/0, b: sw1:Gi0/2 }
+`),
+      testCatalog,
+    );
+    const y = (id: string) => pos.get(id)?.y ?? NaN;
+    expect(y("rt2")).toBe(y("rt1"));
+    // 機器の高さ(96)に、IP の行 2 行(14 × 2)と段の間(80)を足したもの
+    expect(y("sw1") - y("rt1")).toBe(96 + 28 + 80);
+  });
+
   it("同じ入力なら同じ結果になる", async () => {
     const t = load(handWritten);
     const a = await computeLayout(t, testCatalog);

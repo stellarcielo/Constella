@@ -7,7 +7,7 @@ import { clusterNetworks, clusterOfHosts, inClusterNetwork } from "./clusters";
 import { hostTree } from "./hosts";
 import { parseSubnet } from "./ip";
 import { labelKeyNorm, movableLabelKeys } from "./labelLayout";
-import { findLogicalIf, vlanInterface } from "./logicalIfs";
+import { ifTypeOf, logicalTypeOf, vlanInterface } from "./logicalIfs";
 import { ifNameKey } from "./ifname";
 import type { YamlBase } from "./parse";
 import { allowsManyLinks, PORT_TYPE_LABELS, portTypesCompatible } from "./ports";
@@ -42,6 +42,7 @@ const LOGICAL_IF_NAMES: Record<LogicalIfType, string> = {
   bond: "bond",
   bridge: "ブリッジ",
   vlan: "VLAN インターフェース",
+  loopback: "ループバック",
 };
 
 /**
@@ -75,8 +76,8 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
     }
     if (isFlexibleDevice(device, catalog)) continue;
     for (const [name, info] of device.interfaces) {
-      // 論理的な IF(bond・ブリッジ・VLAN インターフェース)は、モデルに無い名前でもよい(SPEC 4.3)
-      if (info.type === undefined && !portsOf(device).has(ifNameKey(name))) {
+      // 論理的な IF(bond・ブリッジ・VLAN インターフェース・ループバック)は、モデルに無い名前でもよい(SPEC 4.3)
+      if (ifTypeOf(name, info) === undefined && !portsOf(device).has(ifNameKey(name))) {
         add(
           "error",
           "unknown-interface",
@@ -97,11 +98,12 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
     for (const [name, info] of device.interfaces) {
       if (info.transceiver === undefined) continue;
       const target: IssueTarget = { kind: "interface", device: device.id, name };
-      if (info.type) {
+      const logical = ifTypeOf(name, info);
+      if (logical) {
         add(
           "warning",
           "transceiver-port",
-          `${device.id} の ${name}(${LOGICAL_IF_NAMES[info.type]})には、トランシーバを挿せません`,
+          `${device.id} の ${name}(${LOGICAL_IF_NAMES[logical]})には、トランシーバを挿せません`,
           target,
         );
         continue;
@@ -147,6 +149,13 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
             `${device.id} の VLAN インターフェース ${name} の親の IF が分かりません(名前を「親.VLAN ID」の形にするか、vlan-raw-device を書いてください)`,
             target,
           );
+        } else if (logicalTypeOf(device, parent) === "loopback") {
+          add(
+            "error",
+            "invalid-vlan-interface",
+            `${device.id} の VLAN インターフェース ${name} の親に、ループバック(${parent})はできません`,
+            target,
+          );
         } else if (!exists(parent)) {
           add(
             "error",
@@ -176,8 +185,8 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
             target,
           );
         }
-        // bond に束ねるのは物理的な IF だけ、ブリッジにつなぐのはブリッジ以外(SPEC 4.6)
-        const memberType = findLogicalIf(device, member)?.info.type;
+        // bond に束ねるのは物理的な IF だけ、ブリッジにつなぐのはブリッジとループバック以外(SPEC 4.6)
+        const memberType = logicalTypeOf(device, member);
         if (info.type === "bond" && memberType !== undefined) {
           add(
             "error",
@@ -185,11 +194,14 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
             `${device.id} の bond ${name} の members に、物理的でない IF(${member})は入れられません`,
             target,
           );
-        } else if (info.type === "bridge" && memberType === "bridge") {
+        } else if (
+          info.type === "bridge" &&
+          (memberType === "bridge" || memberType === "loopback")
+        ) {
           add(
             "error",
             "invalid-member",
-            `${device.id} のブリッジ ${name} の members に、ブリッジ(${member})は入れられません`,
+            `${device.id} のブリッジ ${name} の members に、${LOGICAL_IF_NAMES[memberType]}(${member})は入れられません`,
             target,
           );
         }
@@ -309,9 +321,7 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
         continue;
       }
       const port = portsOf(device).get(ifNameKey(ep.iface));
-      const logical = [...device.interfaces].some(
-        ([name, info]) => info.type !== undefined && ifNameKey(name) === ifNameKey(ep.iface),
-      );
+      const logical = logicalTypeOf(device, ep.iface) !== undefined;
       const vnet = findVnet(t, device, ep.iface);
       if (!port && !logical && vnet === undefined && !isFlexibleDevice(device, catalog)) {
         add(
@@ -341,15 +351,17 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
         }
         continue;
       }
-      // bond・VLAN インターフェースには線をつながない(束ねた線は、メンバーの物理的な IF ごとに書く)
-      const logicalType = findLogicalIf(device, ep.iface)?.info.type;
-      if (logicalType === "bond" || logicalType === "vlan") {
+      // bond・VLAN インターフェース・ループバックには線をつながない(束ねた線は、メンバーの物理的な IF ごとに書く)
+      const logicalType = logicalTypeOf(device, ep.iface);
+      if (logicalType === "bond" || logicalType === "vlan" || logicalType === "loopback") {
         add(
           "error",
           "invalid-logical-link",
           logicalType === "bond"
             ? `${endpointToString(ep)} は bond なので、リンクはつなげません(束ねている物理的な IF につないでください)`
-            : `${endpointToString(ep)} は VLAN インターフェースなので、リンクはつなげません`,
+            : logicalType === "vlan"
+              ? `${endpointToString(ep)} は VLAN インターフェースなので、リンクはつなげません`
+              : `${endpointToString(ep)} はループバックなので、リンクはつなげません`,
           target,
         );
         continue;

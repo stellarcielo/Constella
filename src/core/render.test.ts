@@ -267,6 +267,26 @@ layout:
     expect(noIp).not.toContain("192.168.10.2");
   });
 
+  it("ループバックの IP を、機器の名前の下に出す(SPEC 7.3)", () => {
+    const t = load(`constella: 1
+devices:
+  rt1:
+    model: generic-router-4
+    interfaces:
+      Loopback0: { ip: [ 10.255.0.1/32 ] }
+      lo1: { ip: [ "2001:db8::1/128" ] }
+links: []
+layout:
+  rt1: { x: 0, y: 0 }
+`);
+    const { svg } = renderSvg(t, testCatalog);
+    expect(svg).toMatch(
+      />rt1<\/text>.*>Lo0 10\.255\.0\.1\/32<\/text>.*>lo1 2001:db8::1\/128<\/text>/,
+    );
+    // IP を出さないとき(L1・L2)は出さない
+    expect(renderSvg(t, testCatalog, { showIp: false }).svg).not.toContain("10.255.0.1");
+  });
+
   it("クラスタの枠を描き、クラスタのホストの IP にネットワークの名前を添える(フェーズ4-5)", () => {
     const t = load(`constella: 1
 devices:
