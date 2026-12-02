@@ -1,4 +1,4 @@
-// ホストの bond と、親のある VLAN インターフェース(SPEC 4.6・フェーズ4-3 Q3)。行を開くと編集できる。
+// 機器の bond(リンクの束ね)と、親のある VLAN インターフェース(SPEC 4.6・フェーズ4-3 Q3)。行を開くと編集できる。
 // キャンバスには箱を置かず、ラベルに出す(ブリッジは BridgeInspector で編集する)。
 
 import { useState } from "react";
@@ -12,6 +12,7 @@ import {
   checkLogicalIfName,
   type Device,
   ifNameKey,
+  ifTypeOf,
   type InterfaceChanges,
   type InterfaceInfo,
   logicalIfsOf,
@@ -26,6 +27,7 @@ import {
 import { topologyStore, useTopology } from "../../store";
 import { useIfNameFormatter } from "../ifNames";
 import { CommitInput, CommitTextarea, Field } from "./fields";
+import { VlanModeFields } from "./VlanModeFields";
 
 const isBondMode = (value: string): value is BondMode =>
   (BOND_MODES as readonly string[]).includes(value);
@@ -62,7 +64,7 @@ export function LogicalIfList({ device }: { device: Device }) {
   };
 
   const summary = (name: string, info: InterfaceInfo) => {
-    if (info.type === "bond") {
+    if (ifTypeOf(name, info) === "bond") {
       const members = (info.members ?? []).map(show).join(" + ") || "メンバーなし";
       return info.bondMode ? `${members}(${info.bondMode})` : members;
     }
@@ -108,7 +110,9 @@ export function LogicalIfList({ device }: { device: Device }) {
                   onClick={() => setOpen(isOpen ? null : name)}
                 >
                   <span className="if-name mono">{show(name)}</span>
-                  <span className="if-meta">{info.type === "bond" ? "bond" : "VLAN"}</span>
+                  <span className="if-meta">
+                    {ifTypeOf(name, info) === "bond" ? "bond" : "VLAN"}
+                  </span>
                   <span className="if-desc mono">{summary(name, info)}</span>
                 </button>
               </div>
@@ -166,8 +170,11 @@ function LogicalIfEditor({
           onCommit={rename}
         />
       </Field>
-      {info.type === "bond" ? (
-        <BondFields device={device} name={name} info={info} update={update} />
+      {ifTypeOf(name, info) === "bond" ? (
+        <>
+          <BondFields device={device} name={name} info={info} update={update} />
+          <VlanModeFields info={info} update={update} />
+        </>
       ) : (
         <VlanFields
           device={device}
@@ -264,7 +271,7 @@ function BondFields({
           })}
         </div>
       </Field>
-      <Field label="モード">
+      <Field label="束ね方">
         <select
           className="field-input"
           aria-label="bond のモード"

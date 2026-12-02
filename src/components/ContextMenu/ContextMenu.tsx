@@ -4,6 +4,7 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { editCommands } from "../../commands";
+import { bundleLinks, unbundleLinks } from "../../core";
 import { type MenuTarget, topologyStore, uiStore, useTopology, useUi } from "../../store";
 import {
   contextMenuItems,
@@ -154,6 +155,12 @@ function runMenuAction(action: MenuAction, target: MenuTarget): void {
       break;
     case "delete":
       store.deleteSelection();
+      break;
+    case "bundle":
+      store.edit((t) => bundleLinks(t, selection.links, store.catalog));
+      break;
+    case "unbundle":
+      store.edit((t) => unbundleLinks(t, selection.links));
       break;
     case "straighten":
       store.resetBends(selectedBendKeys(topology, selection.links));

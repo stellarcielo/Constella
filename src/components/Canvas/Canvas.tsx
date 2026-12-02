@@ -37,6 +37,7 @@ import {
   allBridges,
   bendKey,
   bondOf,
+  bundleKey,
   bridgeIpLines,
   bridgeKey,
   clusterIpText,
@@ -52,6 +53,7 @@ import {
   interfaceInfo,
   linkMedia,
   type ModelCatalog,
+  groupBundles,
   parallelSlots,
   type Position,
   resolveGuest,
@@ -62,6 +64,7 @@ import {
   type Topology,
   vnetTagText,
   vnetUplinkTarget,
+  vlanSettingsOf,
 } from "../../core";
 import {
   keepGroupSelection,
@@ -609,25 +612,33 @@ function buildEdges(
   );
   // 端が不正なリンクや、存在しないデバイスへのリンクは描けない(問題パネルに出る)。
   // ブリッジへのリンクは、ブリッジの箱につなぐ
-  const drawable: {
+  const ends: {
     link: (typeof t.links)[number];
     a: Endpoint;
     b: Endpoint;
     na: string;
     nb: string;
+    aBond?: string;
+    bBond?: string;
   }[] = [];
   for (const link of t.links) {
     if (link.a && link.b && t.devices.has(link.a.device) && t.devices.has(link.b.device)) {
       const na = endpointNodeId(t, link.a);
       const nb = endpointNodeId(t, link.b);
-      drawable.push({ link, a: link.a, b: link.b, na, nb });
+      const aBond = bondOf(t.devices.get(link.a.device), link.a.iface);
+      const bBond = bondOf(t.devices.get(link.b.device), link.b.iface);
+      ends.push({ link, a: link.a, b: link.b, na, nb, aBond, bBond });
     }
   }
+  // 束ねた線(SPEC 7.3)は隣り合うように並べる(render.ts と同じ)
+  const drawable = groupBundles(ends, ({ na, nb, aBond, bBond }) =>
+    bundleKey({ a: na, b: nb, aBond, bBond }),
+  );
   const slots = parallelSlots(
     drawable.map(({ link, na, nb }) => ({ id: link.id, source: na, target: nb })),
   );
   const ipText = clusterIpText(t);
-  const links = drawable.map(({ link, a, b, na, nb }): LinkEdgeType => {
+  const links = drawable.map(({ link, a, b, na, nb, aBond, bBond }): LinkEdgeType => {
     const media = linkMedia(link, t, catalog);
     const problem = problems.get(link.id);
     const slot = slots.get(link.id) ?? { index: 0, count: 1 };
@@ -654,8 +665,10 @@ function buildEdges(
         slotCount: slot.count,
         aBridge: na !== a.device,
         bBridge: nb !== b.device,
-        aBond: bondOf(t.devices.get(a.device), a.iface),
-        bBond: bondOf(t.devices.get(b.device), b.iface),
+        aBond,
+        bBond,
+        aVlan: vlanSettingsOf(t.devices.get(a.device), a.iface)?.info,
+        bVlan: vlanSettingsOf(t.devices.get(b.device), b.iface)?.info,
         bendKey: key,
         bends: (key !== undefined && t.bends.get(key)) || [],
         sourceAt: nodePosition(t, autoPositions, na),

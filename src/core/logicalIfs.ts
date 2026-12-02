@@ -1,8 +1,8 @@
-// 論理的な IF(interfaces に type を書いた IF と、ループバックの名前の IF。SPEC 4.3・4.6)。
+// 論理的な IF(interfaces に type を書いた IF と、ループバック・SVI・Port-channel の名前の IF。SPEC 4.3・4.6)。
 // bond・VLAN インターフェース・ループバックはキャンバスに箱を置かず、ラベルに出す(ブリッジの箱は bridges.ts)。
 
 import { ifNameKey } from "./ifname";
-import { findModel } from "./topology";
+import { findModel, resolveRole } from "./topology";
 import type { Device, InterfaceInfo, LogicalIfType, ModelCatalog, Topology } from "./types";
 
 /**
@@ -26,12 +26,19 @@ function typeByName(name: string): LogicalIfType | undefined {
   return isLoopbackName(name) ? "loopback" : isSviName(name) ? "vlan" : undefined;
 }
 
+/** Port-channel の名前か(SPEC 4.3): Port-channel1・Po1 */
+export function isPortChannelName(name: string): boolean {
+  return /^po\d+$/.test(ifNameKey(name));
+}
+
 /**
  * IF の種類。type が無くても、名前がループバック・SVI の名前なら、ループバック・VLAN インターフェース。
- * 物理的な IF なら undefined
+ * Port-channel の名前は、members があれば bond。物理的な IF なら undefined
  */
 export function ifTypeOf(name: string, info: InterfaceInfo): LogicalIfType | undefined {
-  return info.type ?? typeByName(name);
+  if (info.type !== undefined) return info.type;
+  if (isPortChannelName(name) && (info.members?.length ?? 0) > 0) return "bond";
+  return typeByName(name);
 }
 
 /** 論理的な IF の名前(YAML に書いた順) */
@@ -100,7 +107,29 @@ export function memberOwner(
 /** IF を束ねている bond(SPEC 7.3 の、物理的な線のラベルに添える) */
 export function bondOf(device: Device | undefined, name: string): string | undefined {
   const owner = memberOwner(device, name);
-  return owner !== undefined && device?.interfaces.get(owner)?.type === "bond" ? owner : undefined;
+  const info = owner === undefined ? undefined : device?.interfaces.get(owner);
+  return owner !== undefined && info && ifTypeOf(owner, info) === "bond" ? owner : undefined;
+}
+
+/**
+ * ポートの VLAN の設定(mode・vlan・vlans)を書いた IF。ポートに書いていなければ、束ねている bond。
+ * どちらにも無ければポート自身
+ */
+export function vlanSettingsOf(
+  device: Device | undefined,
+  name: string,
+): { name: string; info: InterfaceInfo } | undefined {
+  if (!device) return undefined;
+  const key = ifNameKey(name);
+  const own = [...device.interfaces].find(([n]) => ifNameKey(n) === key);
+  const bond = bondOf(device, name);
+  const bondInfo = bond === undefined ? undefined : device.interfaces.get(bond);
+  const has = (info: InterfaceInfo | undefined) =>
+    info?.mode !== undefined || info?.vlan !== undefined || info?.vlans !== undefined;
+  if (bond !== undefined && bondInfo && !has(own?.[1]) && has(bondInfo)) {
+    return { name: bond, info: bondInfo };
+  }
+  return own && { name: own[0], info: own[1] };
 }
 
 /**
@@ -217,11 +246,32 @@ export function removeLogicalIf(t: Topology, host: string, name: string): void {
   }
 }
 
-/** bond を足し、その名前を返す(bond0, bond1 …) */
+/** bond の名前の付け方。ネットワーク機器は Po(1 から)、ほかは bond(0 から) */
+export function bondPrefix(device: Device, catalog: ModelCatalog): "Po" | "bond" {
+  const role = resolveRole(device, catalog);
+  return role === "router" || role === "l2switch" || role === "l3switch" || role === "firewall"
+    ? "Po"
+    : "bond";
+}
+
+/** どの機器でも使われていない、bond の最小の番号 */
+export function nextBondNumber(
+  devices: readonly Device[],
+  prefix: "Po" | "bond",
+  catalog: ModelCatalog,
+): number {
+  const used = devices.map((device) => usedNames(device, catalog));
+  let n = prefix === "Po" ? 1 : 0;
+  while (used.some((names) => names.has(ifNameKey(`${prefix}${n}`)))) n++;
+  return n;
+}
+
+/** bond を足し、その名前を返す(bond0, bond1 …。ネットワーク機器なら Po1, Po2 …) */
 export function addBond(t: Topology, host: string, catalog: ModelCatalog): string | undefined {
   const device = t.devices.get(host);
   if (!device) return undefined;
-  const name = nextLogicalIfName(device, "bond", catalog);
+  const prefix = bondPrefix(device, catalog);
+  const name = `${prefix}${nextBondNumber([device], prefix, catalog)}`;
   device.interfaces.set(name, { type: "bond", extra: {} });
   return name;
 }

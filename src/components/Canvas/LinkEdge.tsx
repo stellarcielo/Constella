@@ -48,6 +48,9 @@ export type LinkEdgeData = {
   /** その端の IF を束ねている bond(IF 名の下に添える。フェーズ4-3 Q2) */
   aBond?: string;
   bBond?: string;
+  /** VLAN の行を書く IF の情報(ポートに書いていなければ、束ねている bond。vlanSettingsOf) */
+  aVlan?: InterfaceInfo;
+  bVlan?: InterfaceInfo;
 } & EdgeBends;
 
 export type LinkEdgeType = Edge<LinkEdgeData, "link">;

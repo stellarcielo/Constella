@@ -10,6 +10,17 @@ import {
   vnetUplinkTarget,
 } from "./bridges";
 import { bendKey, orientBends } from "./bendKeys";
+import {
+  type BundleEnds,
+  bundleKey,
+  bundleLabelSize,
+  type BundleLine,
+  bundleName,
+  type BundleObstacle,
+  bundleRings,
+  groupBundles,
+  lineObstacles,
+} from "./bundles";
 import { clusterIpText } from "./clusters";
 import { groupFrames, groupKindFilter, groupTitle, hostFrameTitle } from "./groupFrames";
 import { resolveGuest } from "./hosts";
@@ -17,7 +28,13 @@ import { resolveIcon, ROLE_ICON_SVG, ROLE_ICON_VIEWBOX } from "./icons";
 import { type IfLabel, ifLabel, ifLabelLines, interfaceInfo } from "./ifLabel";
 import { expandIfName } from "./ifname";
 import { labelKey } from "./labelLayout";
-import { bondOf, bridgeIpLines, deviceIpLines, uplinkLabelLines } from "./logicalIfs";
+import {
+  bondOf,
+  bridgeIpLines,
+  deviceIpLines,
+  uplinkLabelLines,
+  vlanSettingsOf,
+} from "./logicalIfs";
 import {
   estimateLabelSize,
   estimateNameWidth,
@@ -389,12 +406,23 @@ export function renderSvg(
 
   // リンク(線は下、ラベルはデバイスより上に描く。キャンバスと同じ重なり)。
   // ブリッジへのリンクはブリッジの箱につなぎ、ブリッジ側の端には IF 名を出さない(SPEC 7.3)
-  const drawable = t.links.flatMap((link) => {
-    if (!link.a || !link.b) return [];
-    const na = endpointNodeId(t, link.a);
-    const nb = endpointNodeId(t, link.b);
-    return positions.has(na) && positions.has(nb) ? [{ link, a: link.a, b: link.b, na, nb }] : [];
-  });
+  // 束ねた線(SPEC 7.3)は隣り合うように並べる
+  const drawable = groupBundles(
+    t.links.flatMap((link) => {
+      if (!link.a || !link.b) return [];
+      const na = endpointNodeId(t, link.a);
+      const nb = endpointNodeId(t, link.b);
+      if (!positions.has(na) || !positions.has(nb)) return [];
+      const bundle: BundleEnds = {
+        a: na,
+        b: nb,
+        aBond: bondOf(t.devices.get(link.a.device), link.a.iface),
+        bBond: bondOf(t.devices.get(link.b.device), link.b.iface),
+      };
+      return [{ link, a: link.a, b: link.b, na, nb, bundle }];
+    }),
+    ({ bundle }) => bundleKey(bundle),
+  );
   const slots = parallelSlots(
     drawable.map(({ link, na, nb }) => ({ id: link.id, source: na, target: nb })),
   );
@@ -499,7 +527,10 @@ export function renderSvg(
   });
   const linkEndKey = (ep: Endpoint, node: string) =>
     node === ep.device ? labelKey(ep.device, ep.iface) : undefined;
-  for (const { link, a, b, na, nb } of drawable) {
+  const show = (name: string) => (labelOptions.longIfNames ? expandIfName(name) : name);
+  const bundleLines: BundleLine[] = [];
+  const obstacles: BundleObstacle[] = [];
+  for (const { link, a, b, na, nb, bundle } of drawable) {
     const slot = slots.get(link.id) ?? { index: 0, count: 1 };
     const ca = centerOf(na);
     const cb = centerOf(nb);
@@ -514,6 +545,7 @@ export function renderSvg(
         labelOptions,
         bondOf(device, ep.iface),
         info?.ip?.map(ipText(ep.device)),
+        vlanSettingsOf(device, ep.iface)?.info,
       );
     };
     const aLabel = endLabel(a, na);
@@ -548,6 +580,10 @@ export function renderSvg(
       path = polylinePath(points, n);
       center = polylineMidpoint(points);
       for (const p of points) bounds.add(p.x, p.y, p.x, p.y);
+      const inBundle = bundleKey(bundle);
+      if (inBundle !== undefined) {
+        bundleLines.push({ id: link.id, bundle: inBundle, name: bundleName(bundle, show), points });
+      }
       labeled.push({
         line: {
           a: labelEnd(na, ca, aLines, linkEndKey(a, na)),
@@ -568,12 +604,12 @@ export function renderSvg(
     if (link.label) {
       const style = { font: FONT, fontSize: 11, color: THEME.textMuted, border: false };
       linkLabels.push(label(center, link.label, estimateLabelSize(link.label), style, bounds));
+      obstacles.push({ center, ...estimateLabelSize(link.label) });
     }
   }
 
   // ブリッジとホストの間の線(点線)。ホスト側に、ブリッジの members(bond なら束ねた IF とモードも)を出す
   // (SPEC 7.3・フェーズ4-3 Q2)
-  const show = (name: string) => (labelOptions.longIfNames ? expandIfName(name) : name);
   for (const { id, key, host, bridge, target, vnet } of uplinks) {
     const from = centerOf(key);
     const to = centerOf(target);
@@ -599,10 +635,25 @@ export function renderSvg(
     }
   }
   const ends = placeEndLabels(labeled.map(({ line }) => line));
-  labeled.forEach(({ a, b }, i) => {
+  labeled.forEach(({ line, a, b }, i) => {
     if (a) linkLabels.push(ifLabelSvg(ends[i].a, a, bounds));
     if (b) linkLabels.push(ifLabelSvg(ends[i].b, b, bounds));
+    obstacles.push(...lineObstacles(line, ends[i]));
   });
+
+  // 束ねた線を囲む輪と、その名前(名前は「IF 名」の表示に従う。SPEC 7.3)
+  for (const ring of bundleRings(bundleLines, obstacles)) {
+    const { center, rx, ry } = ring;
+    lines.push(
+      `<ellipse cx="${n(center.x)}" cy="${n(center.y)}" rx="${n(rx)}" ry="${n(ry)}" ` +
+        `transform="rotate(${n(ring.angle)} ${n(center.x)} ${n(center.y)})" ` +
+        `fill="none" stroke="${THEME.textMuted}" stroke-width="1.5"/>`,
+    );
+    bounds.add(center.x - rx, center.y - rx, center.x + rx, center.y + rx);
+    if (!labelOptions.showIfName) continue;
+    const style = { font: FONT, fontSize: 10, color: THEME.textMuted, border: false };
+    linkLabels.push(label(ring.label, ring.name, bundleLabelSize(ring.name), style, bounds));
+  }
 
   // デバイス(角丸の箱の中のアイコンと、その下の名前)とブリッジの箱
   const nodes: string[] = [];

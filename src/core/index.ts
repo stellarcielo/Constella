@@ -31,6 +31,7 @@ export * from "./viewLayers";
 export * from "./labelLayout";
 export * from "./bendKeys";
 export * from "./bends";
+export * from "./bundles";
 export * from "./snap";
 export * from "./icons";
 export * from "./render";

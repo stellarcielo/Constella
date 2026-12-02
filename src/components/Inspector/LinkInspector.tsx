@@ -6,6 +6,7 @@ import {
   endpointTakesTransceiver,
   endpointTransceiver,
   findTransceiver,
+  hasBundledLink,
   inferMedia,
   type Link,
   linkBendKey,
@@ -15,6 +16,7 @@ import {
   resolveLabel,
   setLinkTransceiver,
   type Topology,
+  unbundleLinks,
   updateLink,
 } from "../../core";
 import { topologyStore, useTopology } from "../../store";
@@ -102,6 +104,16 @@ export function LinkInspector({ link }: { link: Link }) {
       </section>
 
       <section className="inspector-actions">
+        {hasBundledLink(topology, [link.id]) && (
+          <button
+            type="button"
+            className="inspector-button"
+            title="このリンクの IF を、両端の bond から外す"
+            onClick={() => edit((t) => unbundleLinks(t, [link.id]))}
+          >
+            束ねるのをやめる
+          </button>
+        )}
         {bent && (
           <button
             type="button"

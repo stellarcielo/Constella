@@ -1,7 +1,14 @@
 // 右クリックのメニューの項目(SPEC 7.6)。右クリックした物と、今の選択から組み立てる。
 // 項目は action の名前だけを持ち、実行は ContextMenu.tsx が受け持つ(ここは画面に頼らず、テストできるように)。
 
-import { endpointNodeId, labelKey, linkBendKey, type Topology } from "../../core";
+import {
+  bundleProblem,
+  endpointNodeId,
+  hasBundledLink,
+  labelKey,
+  linkBendKey,
+  type Topology,
+} from "../../core";
 import type { MenuTarget, Selection } from "../../store";
 
 export type MenuAction =
@@ -10,6 +17,8 @@ export type MenuAction =
   | "cut"
   | "group"
   | "delete"
+  | "bundle"
+  | "unbundle"
   | "straighten"
   | "resetLabels"
   | "ungroup"
@@ -92,6 +101,17 @@ export function contextMenuItems(
     }
     case "links":
       return [
+        {
+          action: "bundle",
+          label: "リンクを束ねる",
+          enabled: bundleProblem(t, selection.links) === undefined,
+        },
+        {
+          action: "unbundle",
+          label: "束ねるのをやめる",
+          enabled: hasBundledLink(t, selection.links),
+        },
+        SEPARATOR,
         {
           action: "straighten",
           // 直角の線の図では、曲げる点を消すと自動の直角の線に戻る(SPEC 7.6)

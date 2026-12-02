@@ -62,10 +62,13 @@
 
 .inspector-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 6px;
 }
 
 .inspector-button {
+  white-space: nowrap;
   padding: 4px 10px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -328,6 +331,8 @@ textarea.field-input {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 12px;
+  max-height: 132px;
+  overflow-y: auto;
 }
 
 .member-item {

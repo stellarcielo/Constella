@@ -5,7 +5,14 @@
 import { findBridge } from "./bridges";
 import { interfaceInfo } from "./ifLabel";
 import { ifNameKey } from "./ifname";
-import { findLogicalIf, ifTypeOf, logicalIfsOf, svisOf, vlanInterface } from "./logicalIfs";
+import {
+  findLogicalIf,
+  ifTypeOf,
+  logicalIfsOf,
+  svisOf,
+  vlanInterface,
+  vlanSettingsOf,
+} from "./logicalIfs";
 import { zoneHosts, zoneOfVnet } from "./sdn";
 import type { Device, Endpoint, InterfaceInfo, ModelCatalog, Topology } from "./types";
 
@@ -62,7 +69,7 @@ export function vlanRangesHave(ranges: VlanRanges, vid: number): boolean {
 }
 
 /**
- * 次に足す SVI の VLAN ID(SPEC 4.3)。機器のポート(物理的な IF)の vlan と vlans に書いた VLAN のうち、
+ * 次に足す SVI の VLAN ID(SPEC 4.3)。機器のポート(物理的な IF と bond)の vlan と vlans に書いた VLAN のうち、
  * まだ SVI の無い小さいもの。無ければ、SVI の無い 1 からの番号(vlans の all・範囲は数えない)
  */
 export function nextSviVlan(device: Device): number {
@@ -74,7 +81,8 @@ export function nextSviVlan(device: Device): number {
   );
   const used: number[] = [];
   for (const [name, info] of device.interfaces) {
-    if (ifTypeOf(name, info) !== undefined) continue;
+    const type = ifTypeOf(name, info);
+    if (type !== undefined && type !== "bond") continue;
     if (info.vlan !== undefined) used.push(info.vlan);
     const ranges = info.vlans === undefined ? undefined : parseVlanList(info.vlans);
     for (const [from, to] of ranges ?? []) if (from === to) used.push(from);
@@ -227,14 +235,17 @@ export function vlanBlocks(t: Topology, catalog: ModelCatalog): VlanBlock[] {
     const peer = peers.get(endKey({ device: device.id, iface: name }));
     const peerDevice = peer && t.devices.get(peer.device);
     if (!peer || !peerDevice || findLogicalIf(peerDevice, peer.iface)) return;
-    const info = interfaceInfo(peerDevice, peer.iface);
+    // 相手のポートに書いていなければ、束ねている bond の設定で確かめる(止まる場所は bond にまとめる)
+    const settings = vlanSettingsOf(peerDevice, peer.iface);
+    const info = settings?.info;
+    const at = settings ? { device: peer.device, iface: settings.name } : peer;
     const mode = portVlanMode(info);
     if (mode === "access") {
-      stop(peer, "access", undefined, source, vids);
+      stop(at, "access", undefined, source, vids);
     } else if (mode === "trunk" && info?.vlans !== undefined) {
       const ranges = parseVlanList(info.vlans);
       const stopped = ranges && vids.filter((v) => !vlanRangesHave(ranges, v));
-      if (stopped) stop(peer, "trunk", info.vlans, source, stopped);
+      if (stopped) stop(at, "trunk", info.vlans, source, stopped);
     }
   };
 

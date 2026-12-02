@@ -58,7 +58,8 @@ export function interfaceInfo(
 /**
  * リンクの端のラベル。出す行が無ければ undefined(ラベルを描かない)。
  * bond を渡すと、IF 名の下にその bond の名前を添える(IF 名を出すときだけ。フェーズ4-3 Q2)。
- * ips を渡すと、info の ip の代わりに出す(クラスタのネットワークの名前を添えた IP。フェーズ4-5)
+ * ips を渡すと、info の ip の代わりに出す(クラスタのネットワークの名前を添えた IP。フェーズ4-5)。
+ * vlanInfo を渡すと、VLAN の行をそこから書く(束ねている bond の VLAN。vlanSettingsOf)
  */
 export function ifLabel(
   iface: string,
@@ -66,12 +67,13 @@ export function ifLabel(
   options: IfLabelOptions,
   bond?: string,
   ips?: readonly string[],
+  vlanInfo: InterfaceInfo | undefined = info,
 ): IfLabel | undefined {
   const details: string[] = [];
   if (options.showIfName && bond !== undefined) details.push(bond);
   if (options.showTransceiver && info?.transceiver !== undefined) details.push(info.transceiver);
   if (options.showIp) details.push(...(ips ?? info?.ip ?? []));
-  const vlan = options.showVlan && info ? vlanText(info) : undefined;
+  const vlan = options.showVlan && vlanInfo ? vlanText(vlanInfo) : undefined;
   if (vlan) details.push(vlan);
   const name = options.showIfName ? (options.longIfNames ? expandIfName(iface) : iface) : undefined;
   return name === undefined && details.length === 0 ? undefined : { name, details };

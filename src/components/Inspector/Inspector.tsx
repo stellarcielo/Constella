@@ -4,12 +4,16 @@
 
 import { editCommands } from "../../commands";
 import {
+  bundleLinks,
+  bundleProblem,
   type Device,
   findGroup,
+  hasBundledLink,
   type Link,
   parseBridgeKey,
   parseVnetKey,
   resolveBridgeKey,
+  unbundleLinks,
   updateMeta,
 } from "../../core";
 import { topologyStore, useTopology } from "../../store";
@@ -75,6 +79,11 @@ function SelectionSummary({
   bridges: number;
   links: number;
 }) {
+  const topology = useTopology((s) => s.topology);
+  const catalog = useTopology((s) => s.catalog);
+  const selected = useTopology((s) => s.selection.links);
+  const edit = topologyStore.getState().edit;
+  const problem = bundleProblem(topology, selected);
   return (
     <>
       <header className="inspector-header">
@@ -95,6 +104,27 @@ function SelectionSummary({
             onClick={() => editCommands.group()}
           >
             グループにする
+          </button>
+        )}
+        {devices + bridges === 0 && (
+          <button
+            type="button"
+            className="inspector-button"
+            title={problem ?? "両端の機器に bond(LACP)を作り、選んだリンクを 1 本に束ねる"}
+            disabled={problem !== undefined}
+            onClick={() => edit((t) => bundleLinks(t, selected, catalog))}
+          >
+            リンクを束ねる
+          </button>
+        )}
+        {devices + bridges === 0 && hasBundledLink(topology, selected) && (
+          <button
+            type="button"
+            className="inspector-button"
+            title="選んだリンクの IF を、両端の bond から外す"
+            onClick={() => edit((t) => unbundleLinks(t, selected))}
+          >
+            束ねるのをやめる
           </button>
         )}
         <button

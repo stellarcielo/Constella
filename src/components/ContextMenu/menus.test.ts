@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTopology } from "../../core";
+import { bundleLinks, parseTopology } from "../../core";
 import { testCatalog } from "../../core/testFixtures";
 import type { Topology } from "../../core";
 import {
@@ -61,17 +61,39 @@ describe("contextMenuItems", () => {
     const t = load();
     const [l1, l2] = linkIds(t);
     expect(summary(contextMenuItems({ kind: "links" }, t, { devices: [], links: [l1] }))).toEqual([
+      "bundle(off)",
+      "unbundle(off)",
+      "-",
       "straighten",
       "resetLabels",
       "-",
       "delete",
     ]);
     expect(summary(contextMenuItems({ kind: "links" }, t, { devices: [], links: [l2] }))).toEqual([
+      "bundle(off)",
+      "unbundle(off)",
+      "-",
       "straighten(off)",
       "resetLabels(off)",
       "-",
       "delete",
     ]);
+  });
+
+  it("線: 同じ 2 台の間の線を 2 本以上選べば束ねられ、束ねた線は束ねるのをやめられる", () => {
+    const t = load(`constella: 1
+devices:
+  sw1: { model: generic-l2switch-24 }
+  sw2: { model: generic-l2switch-24 }
+links:
+  - { a: sw1:Gi0/1, b: sw2:Gi0/1 }
+  - { a: sw1:Gi0/2, b: sw2:Gi0/2 }
+`);
+    const selection = { devices: [], links: linkIds(t) };
+    const items = () => summary(contextMenuItems({ kind: "links" }, t, selection)).slice(0, 2);
+    expect(items()).toEqual(["bundle", "unbundle(off)"]);
+    bundleLinks(t, selection.links, testCatalog);
+    expect(items()).toEqual(["bundle(off)", "unbundle"]);
   });
 
   it("線: 直角の線の図では「直角の線に戻す」", () => {

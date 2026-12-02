@@ -19,11 +19,9 @@ devices:
   sw1:
     model: generic-l2switch-24
     interfaces:
-      # ホストの bond とつなぐ LAG のメンバー
-      Gi0/1: { mode: trunk, vlans: "10,20,30" }
-      Gi0/2: { mode: trunk, vlans: "10,20,30" }
-      Gi0/3: { mode: trunk, vlans: "10,20,30" }
-      Gi0/4: { mode: trunk, vlans: "10,20,30" }
+      # ホストの bond とつなぐ LAG。VLAN は、束ねたほうに書けば members のポートにも効く
+      Po1: { members: [ Gi0/1, Gi0/2 ], bond-mode: 802.3ad, mode: trunk, vlans: "10,20,30" }
+      Po2: { members: [ Gi0/3, Gi0/4 ], bond-mode: 802.3ad, mode: trunk, vlans: "10,20,30" }
   pve1:
     model: generic-hypervisor-4
     interfaces:

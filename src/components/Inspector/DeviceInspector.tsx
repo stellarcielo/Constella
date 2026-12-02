@@ -51,6 +51,16 @@ import { IssueList } from "./IssueList";
 
 const isRole = (value: string): value is Role => (ROLES as readonly string[]).includes(value);
 
+/** bond・VLAN インターフェースの欄を出すロール(ほかのロールでも、あれば出す) */
+const BOND_ROLES: ReadonlySet<Role> = new Set([
+  "hypervisor",
+  "server",
+  "l2switch",
+  "l3switch",
+  "router",
+  "firewall",
+]);
+
 /** ループバックの欄を出すロール(ほかのロールでも、ループバックがあれば出す) */
 const LOOPBACK_ROLES: ReadonlySet<Role> = new Set(["router", "l3switch", "firewall"]);
 
@@ -228,7 +238,7 @@ export function DeviceInspector({ device }: { device: Device }) {
       </section>
 
       {(role === "hypervisor" || bridgesOf(device).length > 0) && <BridgeList device={device} />}
-      {(role === "hypervisor" ||
+      {(BOND_ROLES.has(role) ||
         logicalIfsOf(device, "bond").length + vlansWithParent(device).length > 0) && (
         <LogicalIfList device={device} />
       )}

@@ -7,7 +7,7 @@ import { clusterNetworks, clusterOfHosts, inClusterNetwork } from "./clusters";
 import { hostTree } from "./hosts";
 import { parseSubnet } from "./ip";
 import { labelKeyNorm, movableLabelKeys } from "./labelLayout";
-import { ifTypeOf, logicalTypeOf, vlanInterface } from "./logicalIfs";
+import { bondOf, ifTypeOf, logicalIfsOf, logicalTypeOf, vlanInterface } from "./logicalIfs";
 import { ifNameKey } from "./ifname";
 import type { YamlBase } from "./parse";
 import { allowsManyLinks, PORT_TYPE_LABELS, portTypesCompatible } from "./ports";
@@ -21,6 +21,7 @@ import {
   transceiverFits,
   transceiversMatch,
 } from "./transceivers";
+import { resolveRole } from "./topology";
 import { formatVlanIds, parseVlanList, type VlanBlock, vlanBlocks } from "./vlans";
 import type {
   Device,
@@ -181,7 +182,7 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
         }
         // bond に束ねるのは物理的な IF だけ、ブリッジにつなぐのはブリッジとループバック以外(SPEC 4.6)
         const memberType = logicalTypeOf(device, member);
-        if (info.type === "bond" && memberType !== undefined) {
+        if (ifTypeOf(name, info) === "bond" && memberType !== undefined) {
           add(
             "error",
             "invalid-member",
@@ -427,6 +428,70 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
       }
     }
   }
+  // リンクの束ね(SPEC 4.6): LACP(802.3ad)なのに反対側が束ねられていない、反対側の同じ機器で別々の bond に分かれている、
+  // members のポートの速度がそろっていない
+  for (const device of t.devices.values()) {
+    for (const name of logicalIfsOf(device, "bond")) {
+      const info = device.interfaces.get(name);
+      const members = info?.members ?? [];
+      if (!info || members.length === 0) continue;
+      const keys = new Set(members.map(ifNameKey));
+      const target: IssueTarget = { kind: "interface", device: device.id, name };
+      const unbundled: string[] = [];
+      /** 反対側の機器 → そこでの bond(キー → 名前) */
+      const peerBonds = new Map<string, Map<string, string>>();
+      for (const link of t.links) {
+        for (const [ep, peer] of [
+          [link.a, link.b],
+          [link.b, link.a],
+        ]) {
+          if (ep?.device !== device.id || !peer || !keys.has(ifNameKey(ep.iface))) continue;
+          const peerDevice = t.devices.get(peer.device);
+          // 中の分からない回線・クラウドは確かめない
+          if (!peerDevice || resolveRole(peerDevice, catalog) === "cloud") continue;
+          const bond = bondOf(peerDevice, peer.iface);
+          if (bond === undefined) {
+            unbundled.push(endpointToString(peer));
+          } else {
+            const bonds = peerBonds.get(peer.device) ?? new Map<string, string>();
+            peerBonds.set(peer.device, bonds.set(ifNameKey(bond), bond));
+          }
+        }
+      }
+      if (info.bondMode === "802.3ad" && unbundled.length > 0) {
+        add(
+          "warning",
+          "bond-peer",
+          `${device.id} の ${name}(802.3ad)の線の反対側が束ねられていません: ${unbundled.join("・")}`,
+          target,
+        );
+      }
+      for (const [peer, bonds] of peerBonds) {
+        if (bonds.size < 2) continue;
+        add(
+          "warning",
+          "bond-split",
+          `${device.id} の ${name} の線が、${peer} では別々の bond(${[...bonds.values()].join("・")})に分かれています`,
+          target,
+        );
+      }
+      const speeds = new Map<string, string[]>();
+      for (const member of members) {
+        const speed = portsOf(device).get(ifNameKey(member))?.speed;
+        if (speed !== undefined) speeds.set(speed, [...(speeds.get(speed) ?? []), member]);
+      }
+      if (speeds.size > 1) {
+        const list = [...speeds].map(([speed, ports]) => `${ports.join("・")} は ${speed}`);
+        add(
+          "warning",
+          "bond-speed",
+          `${device.id} の ${name} の members の速度がそろっていません(${list.join("、")})`,
+          target,
+        );
+      }
+    }
+  }
+
   for (const block of vlanBlocks(t, catalog)) {
     add("warning", "vlan-not-allowed", vlanBlockMessage(block), {
       kind: "interface",

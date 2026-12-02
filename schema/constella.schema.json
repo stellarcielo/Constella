@@ -226,12 +226,12 @@
           ]
         },
         "type": {
-          "description": "論理的な IF の種類: bond / bridge(ブリッジ。ホストの中の仮想スイッチ)/ vlan(VLAN インターフェース。親が無ければ SVI)/ loopback(ループバック)。ループバック・SVI の IP は機器の名前の下に出し、リンクはつなげない。省略すると物理的な IF。ただし Loopback0・Lo0・lo・lo0 のようなループバックの名前ならループバック、Vlan10・Vl10・vlan10 のような名前なら VLAN インターフェース(SVI)。type を書いた IF は、モデルに無い名前でも使える",
+          "description": "論理的な IF の種類: bond(リンクの束ね)/ bridge(ブリッジ。ホストの中の仮想スイッチ)/ vlan(VLAN インターフェース。親が無ければ SVI)/ loopback(ループバック)。ループバック・SVI の IP は機器の名前の下に出し、リンクはつなげない。省略すると物理的な IF。ただし Loopback0・Lo0・lo・lo0 のようなループバックの名前ならループバック、Vlan10・Vl10・vlan10 のような名前なら VLAN インターフェース(SVI)、Port-channel1・Po1 のような名前で members があれば bond。type を書いた IF は、モデルに無い名前でも使える",
           "type": "string",
           "enum": ["bond", "bridge", "vlan", "loopback"]
         },
         "members": {
-          "description": "bond で束ねる IF、ブリッジにつなぐ IF(同じ機器の IF 名。Proxmox VE の bond-slaves / bridge-ports)",
+          "description": "bond で束ねる IF(リンクは束ねる IF ごとに書く)、ブリッジにつなぐ IF(同じ機器の IF 名。Proxmox VE の bond-slaves / bridge-ports)",
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
           "examples": [["eno1", "eno2"]]

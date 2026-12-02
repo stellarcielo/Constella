@@ -319,6 +319,35 @@
   color: var(--accent);
 }
 
+/* 束ねた線を囲む輪と、bond の名前(SPEC 7.3) */
+.bundle-rings {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.bundle-ring {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+
+.bundle-ring.selected {
+  stroke: var(--accent);
+}
+
+.link-label.bundle-label {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+}
+
+.bundle-label.clickable {
+  pointer-events: all;
+  cursor: pointer;
+}
+
 /* グループの枠(フェーズ3-1)。枠は線や機器より後ろに描く(表示領域の中で z-index を負にする) */
 .group-frames {
   position: absolute;

@@ -2,14 +2,11 @@
 
 import { useMemo, useState } from "react";
 import {
-  checkVlanList,
   type Device,
   expandIfName,
   ifNameKey,
-  INTERFACE_MODES,
   type InterfaceChanges,
   type InterfaceInfo,
-  type InterfaceMode,
   isFlexibleDevice,
   listDevicePorts,
   type PortType,
@@ -21,6 +18,7 @@ import { useIfNameFormatter } from "../ifNames";
 import { PORT_TYPE_LABELS } from "../portTypes";
 import { CommitInput, CommitTextarea, Field } from "./fields";
 import { TransceiverInput } from "./TransceiverInput";
+import { VlanModeFields } from "./VlanModeFields";
 
 export function InterfaceList({ device }: { device: Device }) {
   const topology = useTopology((s) => s.topology);
@@ -145,18 +143,6 @@ export function InterfaceList({ device }: { device: Device }) {
   );
 }
 
-const isMode = (value: string): value is InterfaceMode =>
-  (INTERFACE_MODES as readonly string[]).includes(value);
-
-const vlanError = (value: string): string | undefined =>
-  value === "" || (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 4094)
-    ? undefined
-    : "1〜4094 の整数を入力してください";
-
-/** 空にすると許可 VLAN を消す */
-const vlansError = (value: string): string | undefined =>
-  value === "" ? undefined : checkVlanList(value);
-
 /** IF の詳細(SPEC 4.3)。すべて空にすると YAML から IF の設定ごと消える */
 function InterfaceEditor({
   device,
@@ -173,7 +159,6 @@ function InterfaceEditor({
   const catalog = useTopology((s) => s.catalog);
   const update = (changes: InterfaceChanges) =>
     topologyStore.getState().edit((t) => updateInterface(t, device.id, name, changes, catalog));
-  const mode = info?.mode;
   // RJ45 などのポートには出さない。書いてあれば、消せるように出す
   const transceiver =
     type === undefined || takesTransceiver(type) || info?.transceiver !== undefined;
@@ -195,49 +180,7 @@ function InterfaceEditor({
           />
         </Field>
       )}
-      <Field label="モード">
-        <select
-          className="field-input"
-          aria-label="モード"
-          value={mode ?? ""}
-          onChange={(e) => {
-            const value = e.target.value;
-            e.currentTarget.blur();
-            update({ mode: isMode(value) ? value : undefined });
-          }}
-        >
-          <option value="">指定なし</option>
-          {INTERFACE_MODES.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </select>
-      </Field>
-      {(mode === "access" || info?.vlan !== undefined) && (
-        <Field label="VLAN">
-          <CommitInput
-            label="VLAN"
-            monospace
-            placeholder="1〜4094"
-            value={info?.vlan?.toString() ?? ""}
-            validate={vlanError}
-            onCommit={(v) => update({ vlan: v === "" ? undefined : Number(v) })}
-          />
-        </Field>
-      )}
-      {(mode === "trunk" || info?.vlans !== undefined) && (
-        <Field label="許可 VLAN">
-          <CommitInput
-            label="許可 VLAN"
-            monospace
-            placeholder="10,20,100-110"
-            value={info?.vlans ?? ""}
-            validate={vlansError}
-            onCommit={(v) => update({ vlans: v })}
-          />
-        </Field>
-      )}
+      <VlanModeFields info={info} update={update} />
       <Field label="IP">
         <CommitTextarea
           label="IP アドレス(1 行に 1 つ)"

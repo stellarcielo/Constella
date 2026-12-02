@@ -273,6 +273,38 @@ sdn:
   });
 });
 
+describe("束ねたポートの VLAN(SPEC 4.6)", () => {
+  it("ポートに書いていなければ bond の設定で確かめ、bond に 1 件でまとめる", () => {
+    const result = parseTopology(
+      `constella: 1
+devices:
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      Po1: { members: [ Gi0/1, Gi0/2 ], mode: trunk, vlans: "20" }
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      bond0: { type: bond, members: [ eno1, eno2 ] }
+      bond0.10: { type: vlan }
+links:
+  - { a: pve1:eno1, b: sw1:Gi0/1 }
+  - { a: pve1:eno2, b: sw1:Gi0/2 }
+`,
+      { catalog: testCatalog },
+    );
+    if (!result.ok) throw new Error();
+    const blocks = vlanBlocks(result.topology, testCatalog);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]).toMatchObject({
+      at: { device: "sw1", iface: "Po1" },
+      kind: "trunk",
+      allowed: "20",
+      vlans: [10],
+    });
+  });
+});
+
 describe("nextSviVlan(SPEC 4.3)", () => {
   function device(interfaces: string) {
     const result = parseTopology(

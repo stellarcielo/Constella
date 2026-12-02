@@ -5,6 +5,7 @@
 // 選択モードでは、ラベルをドラッグで動かせる(位置は layout._labels に、ドロップしたときに 1 回書く)。
 // ダブルクリックで自動の位置に戻し、クリックでそのリンクを選ぶ。自分自身へのリンクの輪のラベルは動かせない。
 // 右クリックでは、そのリンクの右クリックのメニューを出す(SPEC 7.6)。
+// 束ねた線を囲む輪(BundleRings)は、置いたラベルをよけるので、ここで位置を求めて描く。
 // ReactFlow の子として置く(フローの座標変換と、ドラッグ中の位置を使うため)。
 
 import {
@@ -16,7 +17,13 @@ import {
 } from "@xyflow/react";
 import { type MouseEvent, type PointerEvent, useRef, useState } from "react";
 import {
+  bundleKey,
+  type BundleLine,
+  bundleName,
+  type BundleObstacle,
+  bundleRings,
   endLabelOffset,
+  estimateLabelSize,
   estimateNameWidth,
   expandIfName,
   type IfLabel,
@@ -26,15 +33,18 @@ import {
   type LabelEnd,
   type LabelOffset,
   labelKey,
+  lineObstacles,
   nameDetails,
   orientBends,
   placeEndLabels,
   type Point,
+  polylineMidpoint,
   selfLoop,
   uplinkLabelLines,
 } from "../../core";
 import { topologyStore, useTopology, useUi } from "../../store";
 import { openContextMenu } from "../ContextMenu/open";
+import { BundleRings } from "./BundleRings";
 import { DEVICE_NODE_WIDTH } from "./DeviceNode";
 import { iconCenter, liveBends } from "./geometry";
 import { Label } from "./LinkEdge";
@@ -130,6 +140,8 @@ export function EndLabels() {
 
   const labels: EndLabelItem[] = [];
   const labeled: LabeledEdge[] = [];
+  const bundleLines: BundleLine[] = [];
+  const obstacles: BundleObstacle[] = [];
   for (const edge of edges) {
     const s = getInternalNode(edge.source);
     const t = getInternalNode(edge.target);
@@ -141,10 +153,10 @@ export function EndLabels() {
       // ブリッジ側の端には IF 名を出さない(箱に名前があるため)
       const aLabel = data.aBridge
         ? undefined
-        : ifLabel(data.aName, data.aInfo, options, data.aBond, data.aIps);
+        : ifLabel(data.aName, data.aInfo, options, data.aBond, data.aIps, data.aVlan);
       const bLabel = data.bBridge
         ? undefined
-        : ifLabel(data.bName, data.bInfo, options, data.bBond, data.bIps);
+        : ifLabel(data.bName, data.bInfo, options, data.bBond, data.bIps, data.bVlan);
       if (edge.source === edge.target) {
         // 自分自身へのリンクの輪の上下(ほかの線のラベルとは比べない)
         const loop = selfLoop(iconCenter(s), data.slotIndex, data.label, {
@@ -158,6 +170,20 @@ export function EndLabels() {
       const a = aLabel && { label: aLabel, key: labelKey(edge.source, data.aName) };
       const b = bLabel && { label: bLabel, key: labelKey(edge.target, data.bName) };
       const bends = liveBends(data, s, t, bendDrag);
+      // 描く線と同じ点(LinkEdge と同じ)
+      const drawn = linkLine({ ...edge, data }, s, t, bends, routes);
+      const ends = { a: edge.source, b: edge.target, aBond: data.aBond, bBond: data.bBond };
+      const bundle = bundleKey(ends);
+      if (bundle !== undefined) {
+        const name = bundleName(ends, (n) => (view.longIfNames ? expandIfName(n) : n));
+        bundleLines.push({ id: edge.id, bundle, name, points: drawn.points });
+      }
+      if (data.label) {
+        obstacles.push({
+          center: polylineMidpoint(drawn.points),
+          ...estimateLabelSize(data.label),
+        });
+      }
       labeled.push({
         id: edge.id,
         link: true,
@@ -169,8 +195,7 @@ export function EndLabels() {
           // ずらす向きは ID の小さいデバイス → 大きいデバイスを基準にする(LinkEdge と同じ)
           reversed: edge.source > edge.target,
           via: orientBends(bends, edge.source, edge.target),
-          // 描く線と同じ点(LinkEdge と同じ)
-          ...linkLine({ ...edge, data }, s, t, bends, routes),
+          ...drawn,
         },
         a,
         b,
@@ -204,6 +229,7 @@ export function EndLabels() {
   }
   const ends = placeEndLabels(labeled.map(({ line }) => line));
   labeled.forEach(({ id, link, selected, line, a, b }, i) => {
+    obstacles.push(...lineObstacles(line, ends[i]));
     for (const [end, text] of [
       ["a", a],
       ["b", b],
@@ -261,49 +287,52 @@ export function EndLabels() {
   // 接続モードでは触れない(下の機器や線を触れるように)
   const movable = mode === "select";
   return (
-    <EdgeLabelRenderer>
-      {labels.map((item) => {
-        const { id, at, label, selected, move } = item;
-        const classes = [
-          "link-if-label",
-          selected && "selected",
-          movable && move && "movable nodrag nopan",
-          move && dragged?.key === move.key && "dragging",
-        ];
-        const handlers =
-          movable && move
-            ? {
-                title: "ドラッグで動かす。ダブルクリックで自動の位置に戻す",
-                onPointerDown: (e: PointerEvent<HTMLDivElement>) => onPointerDown(e, item),
-                onPointerMove,
-                onPointerUp,
-                onPointerCancel,
-                onDoubleClick: () => topologyStore.getState().resetLabels([move.key]),
-                onContextMenu: (e: MouseEvent<HTMLDivElement>) => {
-                  e.preventDefault();
-                  const link = move.link;
-                  if (link === undefined) return;
-                  const { links } = topologyStore.getState().selection;
-                  openContextMenu(
-                    e,
-                    { kind: "links" },
-                    links.includes(link) ? undefined : { devices: [], links: [link] },
-                  );
-                },
-              }
-            : {};
-        return (
-          <Label key={id} at={at} className={classes.filter(Boolean).join(" ")} {...handlers}>
-            {label.name !== undefined && <div>{label.name}</div>}
-            {/* IF 名の下に、IP・VLAN を 1 行ずつ小さく出す */}
-            {label.details.map((line, i) => (
-              <div key={i} className="link-if-detail">
-                {line}
-              </div>
-            ))}
-          </Label>
-        );
-      })}
-    </EdgeLabelRenderer>
+    <>
+      <BundleRings rings={bundleRings(bundleLines, obstacles)} showNames={view.showIfLabels} />
+      <EdgeLabelRenderer>
+        {labels.map((item) => {
+          const { id, at, label, selected, move } = item;
+          const classes = [
+            "link-if-label",
+            selected && "selected",
+            movable && move && "movable nodrag nopan",
+            move && dragged?.key === move.key && "dragging",
+          ];
+          const handlers =
+            movable && move
+              ? {
+                  title: "ドラッグで動かす。ダブルクリックで自動の位置に戻す",
+                  onPointerDown: (e: PointerEvent<HTMLDivElement>) => onPointerDown(e, item),
+                  onPointerMove,
+                  onPointerUp,
+                  onPointerCancel,
+                  onDoubleClick: () => topologyStore.getState().resetLabels([move.key]),
+                  onContextMenu: (e: MouseEvent<HTMLDivElement>) => {
+                    e.preventDefault();
+                    const link = move.link;
+                    if (link === undefined) return;
+                    const { links } = topologyStore.getState().selection;
+                    openContextMenu(
+                      e,
+                      { kind: "links" },
+                      links.includes(link) ? undefined : { devices: [], links: [link] },
+                    );
+                  },
+                }
+              : {};
+          return (
+            <Label key={id} at={at} className={classes.filter(Boolean).join(" ")} {...handlers}>
+              {label.name !== undefined && <div>{label.name}</div>}
+              {/* IF 名の下に、IP・VLAN を 1 行ずつ小さく出す */}
+              {label.details.map((line, i) => (
+                <div key={i} className="link-if-detail">
+                  {line}
+                </div>
+              ))}
+            </Label>
+          );
+        })}
+      </EdgeLabelRenderer>
+    </>
   );
 }

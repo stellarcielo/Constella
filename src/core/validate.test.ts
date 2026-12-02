@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseTopology } from "./parse";
 import { specExample, testCatalog } from "./testFixtures";
-import type { Issue } from "./types";
+import type { Issue, ModelCatalog } from "./types";
 import { validateTopology } from "./validate";
 
 function check(text: string): { issues: Issue[]; text: string } {
@@ -335,12 +335,128 @@ devices:
       vmbr0: { type: bridge, members: [ bond0 ], vlan-aware: true }
       vmbr0.10: { type: vlan, ip: [ 192.0.2.2/24 ] }
       vlan20: { type: vlan, vlan-raw-device: bond0 }
-  sw1: { model: generic-l2switch-24 }
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      Port-channel1: { members: [ Gi0/1, Gi0/2 ], bond-mode: 802.3ad }
 links:
   - { a: pve1:eno1, b: sw1:Gi0/1 }
   - { a: pve1:eno2, b: sw1:Gi0/2 }
 `);
     expect(issues).toEqual([]);
+  });
+
+  it("802.3ad の bond の反対側が束ねられていなければ警告(ほかのモードと、クラウドは除く)", () => {
+    const { issues } = check(`constella: 1
+devices:
+  srv1:
+    model: generic-server-2
+    interfaces:
+      bond0: { type: bond, members: [ eth0, eth1 ], bond-mode: 802.3ad }
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      bond0: { type: bond, members: [ eno1, eno2 ], bond-mode: active-backup }
+  rt1:
+    model: generic-router-4
+    interfaces:
+      Po1: { members: [ Gi0/0 ], bond-mode: 802.3ad }
+  isp: { role: cloud }
+  sw1: { model: generic-l2switch-24 }
+links:
+  - { a: srv1:eth0, b: sw1:Gi0/1 }
+  - { a: sw1:Gi0/2, b: srv1:eth1 }
+  - { a: pve1:eno1, b: sw1:Gi0/3 }
+  - { a: pve1:eno2, b: sw1:Gi0/4 }
+  - { a: rt1:Gi0/0, b: isp:wan }
+`);
+    expect(summary(issues)).toEqual([["warning", "bond-peer"]]);
+    expect(issues[0].message).toBe(
+      "srv1 の bond0(802.3ad)の線の反対側が束ねられていません: sw1:Gi0/1・sw1:Gi0/2",
+    );
+    expect(issues[0].target).toEqual({ kind: "interface", device: "srv1", name: "bond0" });
+  });
+
+  it("bond の線が、反対側の同じ機器で別々の bond に分かれていれば警告。2 台に分かれる MLAG はよい", () => {
+    const text = (second: string) => `constella: 1
+devices:
+  srv1:
+    model: generic-server-2
+    interfaces:
+      bond0: { type: bond, members: [ eth0, eth1 ], bond-mode: 802.3ad }
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      Po1: { members: [ Gi0/1 ], bond-mode: 802.3ad }
+      Po2: { members: [ Gi0/2 ], bond-mode: 802.3ad }
+  sw2:
+    model: generic-l2switch-24
+    interfaces:
+      Po1: { members: [ Gi0/1 ], bond-mode: 802.3ad }
+links:
+  - { a: srv1:eth0, b: sw1:Gi0/1 }
+  - { a: srv1:eth1, b: ${second} }
+`;
+    const split = check(text("sw1:Gi0/2")).issues;
+    expect(summary(split)).toEqual([["warning", "bond-split"]]);
+    expect(split[0].message).toBe(
+      "srv1 の bond0 の線が、sw1 では別々の bond(Po1・Po2)に分かれています",
+    );
+    expect(check(text("sw2:Gi0/1")).issues).toEqual([]);
+  });
+
+  it("members のポートの速度がそろっていなければ警告", () => {
+    const catalog: ModelCatalog = new Map([
+      [
+        "mix",
+        {
+          id: "mix",
+          role: "l2switch",
+          flexible: false,
+          ports: [
+            { name: "Gi0/1", type: "rj45", speed: "1G" },
+            { name: "Te0/1", type: "sfp+", speed: "10G" },
+            { name: "Te0/2", type: "sfp+", speed: "10G" },
+          ],
+        },
+      ],
+    ]);
+    const result = parseTopology(
+      `constella: 1
+devices:
+  sw1:
+    model: mix
+    interfaces:
+      Po1: { members: [ Gi0/1, Te0/1 ] }
+      Po2: { members: [ Te0/2 ] }
+`,
+      { catalog },
+    );
+    if (!result.ok) throw new Error();
+    const issues = validateTopology(result.topology, catalog);
+    expect(summary(issues)).toEqual([["warning", "bond-speed"]]);
+    expect(issues[0].message).toBe(
+      "sw1 の Po1 の members の速度がそろっていません(Gi0/1 は 1G、Te0/1 は 10G)",
+    );
+  });
+
+  it("Port-channel の名前は、members があれば bond(モデルに無くてよく、線はつなげない)。無ければ物理的な IF", () => {
+    const text = (po: string) => `constella: 1
+devices:
+  sw1:
+    model: cisco-c2960-24tt-l
+    interfaces: { ${po} }
+  rt1: { model: generic-router-4 }
+links:
+  - { a: sw1:Po1, b: rt1:Gi0/0 }
+`;
+    expect(summary(check(text("Port-channel1: { members: [ Fa0/1 ] }")).issues)).toEqual([
+      ["error", "invalid-logical-link"],
+    ]);
+    expect(summary(check(text("Po1: { mode: trunk }")).issues)).toEqual([
+      ["error", "unknown-interface"],
+      ["error", "unknown-interface"],
+    ]);
   });
 
   it("bond・VLAN インターフェースにはリンクをつなげない", () => {

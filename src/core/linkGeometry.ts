@@ -63,6 +63,19 @@ export function nameDetails(lines: readonly string[]): NameDetails | undefined {
     : { width: estimateLabelSize(lines).width, lines: lines.length };
 }
 
+/** center に置いた機器の、アイコンとデバイス名(とその下の行)の範囲。中心と大きさ */
+export function deviceBoxes(
+  center: Point,
+  nameWidth?: number,
+  details?: NameDetails,
+): { center: Point; width: number; height: number }[] {
+  return avoidBoxes(nameWidth, details).map((b) => ({
+    center: { x: center.x + (b.left + b.right) / 2, y: center.y + (b.top + b.bottom) / 2 },
+    width: b.right - b.left,
+    height: b.bottom - b.top,
+  }));
+}
+
 /** アイコンと、その下のデバイス名(と、その下の行)の範囲 */
 function avoidBoxes(nameWidth = DEFAULT_NAME_WIDTH, details?: NameDetails): Box[] {
   const half = Math.max(nameWidth, DEFAULT_NAME_WIDTH) / 2;
