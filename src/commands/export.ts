@@ -11,7 +11,7 @@ export const PNG_SCALE = 2;
 export interface ExportCommandDeps {
   platform: Pick<Platform, "chooseExportPath" | "writeTextFile" | "writeBinaryFile">;
   store: TopologyStore;
-  /** ツールバーの表示設定(IF 名・トランシーバ・IP・VLAN・グループ・ゲスト。書き出しにも反映する) */
+  /** ツールバーの表示設定(IF 名・トランシーバ・IP・VLAN・グループ・ゲスト・線をまとめる。書き出しにも反映する) */
   view(): {
     showIfLabels: boolean;
     longIfNames: boolean;
@@ -21,6 +21,7 @@ export interface ExportCommandDeps {
     showVlan: boolean;
     groupKinds: GroupKind[];
     showGuests: boolean;
+    mergeLinks: boolean;
   };
   /** アイコンの画像(ファイル名 → data: URL。SPEC 5.1)。書き出しに埋め込む */
   iconImages(): ReadonlyMap<string, string>;

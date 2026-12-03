@@ -198,6 +198,19 @@ describe("constella render(SPEC 11 章)", () => {
     expect(cli.written.get("long.svg")).toContain(">GigabitEthernet0/0</text>");
   });
 
+  it("--merge-links で、同じ 2 台の間の線をまとめて描く", async () => {
+    const text = good.replace(
+      "  - { a: r1:Gi0/0, b: s1:Gi0/1 }",
+      "  - { a: r1:Gi0/0, b: s1:Gi0/1 }\n  - { a: r1:Gi0/1, b: s1:Gi0/2 }",
+    );
+    const cli = setup({ "m.yaml": text });
+    await cli.run("render", "m.yaml", "-o", "each.svg");
+    await cli.run("render", "m.yaml", "--merge-links", "-o", "merged.svg");
+    expect(cli.written.get("each.svg")).not.toContain(">×2</text>");
+    expect(cli.written.get("merged.svg")).toContain(">×2</text>");
+    expect(cli.written.get("merged.svg")).toContain(">Gi0/0-1</text>");
+  });
+
   it("図にエラーがあっても描いて知らせる。YAML として読めなければ 1", async () => {
     const cli = setup({ "bad.yaml": bad, "x.yaml": "constella: 1\ndevices: [\n" });
     expect(await cli.run("render", "bad.yaml", "-o", "b.svg")).toBe(EXIT.ok);

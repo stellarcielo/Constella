@@ -32,6 +32,8 @@ export * from "./labelLayout";
 export * from "./bendKeys";
 export * from "./bends";
 export * from "./bundles";
+export * from "./linkMerge";
+export * from "./fans";
 export * from "./snap";
 export * from "./icons";
 export * from "./render";

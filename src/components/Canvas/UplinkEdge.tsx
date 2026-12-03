@@ -21,7 +21,7 @@ export type UplinkEdgeType = Edge<UplinkEdgeData, "uplink">;
 export function UplinkEdge({ id, source, target }: EdgeProps<UplinkEdgeType>) {
   const bridge = useInternalNode(source);
   const host = useInternalNode(target);
-  const route = useRoutes()?.get(id);
+  const route = useRoutes()?.routes.get(id);
   if (!bridge || !host) return null;
 
   const points = route?.points ?? [iconCenter(bridge), iconCenter(host)];

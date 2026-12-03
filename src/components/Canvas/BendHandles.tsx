@@ -4,6 +4,7 @@
 // ストアには、ドロップしたときに 1 回だけ書く。
 // 同じ 2 台の間の線は同じ点を通るので、つまみは 2 台の組ごとに 1 組だけ出す。選択モードのときだけ出す。
 // 直角の線の図では、自動の道筋の角と区間につまみを出し、ドラッグすると、その形のまま手で曲げた線にする。
+// 幹にまとめた線(まとめ表示。SPEC 7.3)には、つまみを出さない。
 // 縦か横の区間の丸をドラッグすると、区間ごと横(縦)に動かす(両端の角が動き、直角のまま。端の区間は角だけ動く)。
 // ReactFlow の子として置く(フローの座標変換と、ドラッグ中の位置を使うため)。
 
@@ -70,10 +71,10 @@ export function BendHandles() {
   const { getInternalNode, screenToFlowPosition, getZoom } = useReactFlow<CanvasNode, CanvasEdge>();
   const mode = useUi((s) => s.mode);
   const drag = useUi((s) => s.bendDrag);
-  const autoRoutes = useRoutes();
+  const routing = useRoutes();
   const dragging = useRef<Dragging | undefined>(undefined);
   if (mode !== "select") return null;
-  const orthogonal = autoRoutes !== undefined;
+  const orthogonal = routing?.orthogonal === true;
 
   const routes = new Map<string, Route>();
   for (const edge of edges) {
@@ -86,7 +87,9 @@ export function BendHandles() {
     const forward = edge.source < edge.target;
     const [first, second] = forward ? [s, t] : [t, s];
     const points = liveBends(edge.data, s, t, drag);
-    const line = points.length === 0 ? autoRoutes?.get(edge.id)?.points : undefined;
+    const auto = points.length === 0 ? routing?.routes.get(edge.id) : undefined;
+    if (auto?.fan) continue;
+    const line = orthogonal ? auto?.points : undefined;
     if (line) {
       // 自動の道筋の角(キーの順)
       const drawn = forward ? line : [...line].reverse();

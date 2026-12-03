@@ -150,6 +150,12 @@ export function createMcpServer(deps: McpDeps, source: ModelSource): McpServer {
           .optional()
           .describe("ゲスト(VM・コンテナ)とブリッジを出す。既定は true"),
         showGroups: z.boolean().optional().describe("グループの枠を出す。既定は true"),
+        mergeLinks: z
+          .boolean()
+          .optional()
+          .describe(
+            "線をまとめて描く(線の多い図を見やすくする。YAML の links は変えない)。同じ 2 台の間の 2 本以上の線は太い 1 本にして、端に IF 名の範囲(Gi0/1-4)、真ん中に本数(×4)を出す。1 台の同じ辺から 3 台以上へ出る線は 1 本の幹にまとめて枝分かれさせ、幹の根元に IF 名の範囲を出す。既定は false",
+          ),
       },
       annotations: {
         readOnlyHint: false,
@@ -180,6 +186,7 @@ export function createMcpServer(deps: McpDeps, source: ModelSource): McpServer {
         showIfLabels: args.showIfLabels ?? true,
         showGuests: args.showGuests ?? true,
         showGroups: args.showGroups ?? true,
+        mergeLinks: args.mergeLinks ?? false,
         iconImages: await deps.iconImages(source),
       });
       if (output === undefined) return result(notes, svg);

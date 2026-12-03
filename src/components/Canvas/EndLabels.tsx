@@ -6,6 +6,9 @@
 // ダブルクリックで自動の位置に戻し、クリックでそのリンクを選ぶ。自分自身へのリンクの輪のラベルは動かせない。
 // 右クリックでは、そのリンクの右クリックのメニューを出す(SPEC 7.6)。
 // 束ねた線を囲む輪(BundleRings)は、置いたラベルをよけるので、ここで位置を求めて描く。
+// まとめた線(まとめ表示。SPEC 7.3)の端には、IF 名を範囲で出す(Gi0/1-4)。このラベルは動かせず、
+// クリックでまとめたリンクをすべて選ぶ。まとめた線には輪を描かない。
+// 幹にまとめた線は、根元の端のラベルを出さず、幹の根元に IF 名の範囲をまとめて出す(幹と点は FanTrunks が描く)。
 // ReactFlow の子として置く(フローの座標変換と、ドラッグ中の位置を使うため)。
 
 import {
@@ -26,14 +29,18 @@ import {
   estimateLabelSize,
   estimateNameWidth,
   expandIfName,
+  fanShapes,
   type IfLabel,
   ifLabel,
   ifLabelLines,
+  ifRangeText,
   type LabeledLine,
   type LabelEnd,
   type LabelOffset,
   labelKey,
   lineObstacles,
+  type Media,
+  mergeBadge,
   nameDetails,
   orientBends,
   placeEndLabels,
@@ -46,15 +53,18 @@ import { topologyStore, useTopology, useUi } from "../../store";
 import { openContextMenu } from "../ContextMenu/open";
 import { BundleRings } from "./BundleRings";
 import { DEVICE_NODE_WIDTH } from "./DeviceNode";
+import { type FanTrunk, FanTrunks } from "./FanTrunks";
 import { iconCenter, liveBends } from "./geometry";
 import { Label } from "./LinkEdge";
+import { linksOfEdge, openLinksMenu, selectLinks } from "./merged";
 import type { CanvasEdge, CanvasNode } from "./nodes";
 import { linkLine, useRoutes } from "./routes";
 
 /** 端のラベルと、その位置のキー(labelKey) */
 interface EndText {
   label: IfLabel;
-  key: string;
+  /** 手で動かせるラベルの位置のキー。まとめた線の端には無い */
+  key?: string;
 }
 
 /** 線のラベル(placeEndLabels で置く) */
@@ -66,6 +76,8 @@ interface LabeledEdge {
   line: LabeledLine;
   a?: EndText;
   b?: EndText;
+  /** まとめた線・幹の根元のラベルで、クリックで選ぶリンク */
+  group?: string[];
 }
 
 /** 手で動かせるラベル */
@@ -84,6 +96,8 @@ interface EndLabelItem {
   label: IfLabel;
   selected: boolean;
   move?: Movable;
+  /** まとめた線の端・幹の根元のラベルで、クリックで選ぶリンク(すべて) */
+  group?: string[];
 }
 
 /** ドラッグ中のラベル。押したときのラベルの中心と、ポインタの位置(フロー座標と画面の座標) */
@@ -109,7 +123,7 @@ export function EndLabels() {
   // 曲げる点をドラッグしている間も、端の区間に沿って置き直す(SPEC 7.3)
   const bendDrag = useUi((s) => s.bendDrag);
   // 直角の線の図では、線の道筋の端の区間に沿って置く
-  const routes = useRoutes();
+  const routing = useRoutes();
   const devices = useTopology((s) => s.topology.devices);
   const labelLayout = useTopology((s) => s.topology.labelLayout);
   const dragging = useRef<Dragging | undefined>(undefined);
@@ -135,7 +149,12 @@ export function EndLabels() {
     // ホストの名前の下の行(bond などの IP)も避ける
     details:
       view.showIp && "ipLines" in node.data ? nameDetails(node.data.ipLines ?? []) : undefined,
-    offset: end && (dragged?.key === end.key ? dragged.offset : labelLayout.get(end.key)),
+    offset:
+      end?.key === undefined
+        ? undefined
+        : dragged?.key === end.key
+          ? dragged.offset
+          : labelLayout.get(end.key),
   });
 
   const labels: EndLabelItem[] = [];
@@ -150,13 +169,21 @@ export function EndLabels() {
     const selected = edge.selected === true;
     if (edge.type === "link" && edge.data) {
       const { data } = edge;
+      const show = (n: string) => (view.longIfNames ? expandIfName(n) : n);
+      // まとめた線の端には、IF 名を範囲で出す(IP などの行は出さない)
+      const rangeLabel = (names: string[]): IfLabel | undefined =>
+        view.showIfLabels ? { name: ifRangeText(names.map(show)), details: [] } : undefined;
       // ブリッジ側の端には IF 名を出さない(箱に名前があるため)
       const aLabel = data.aBridge
         ? undefined
-        : ifLabel(data.aName, data.aInfo, options, data.aBond, data.aIps, data.aVlan);
+        : data.merge
+          ? rangeLabel(data.merge.aNames)
+          : ifLabel(data.aName, data.aInfo, options, data.aBond, data.aIps, data.aVlan);
       const bLabel = data.bBridge
         ? undefined
-        : ifLabel(data.bName, data.bInfo, options, data.bBond, data.bIps, data.bVlan);
+        : data.merge
+          ? rangeLabel(data.merge.bNames)
+          : ifLabel(data.bName, data.bInfo, options, data.bBond, data.bIps, data.bVlan);
       if (edge.source === edge.target) {
         // 自分自身へのリンクの輪の上下(ほかの線のラベルとは比べない)
         const loop = selfLoop(iconCenter(s), data.slotIndex, data.label, {
@@ -167,21 +194,36 @@ export function EndLabels() {
         if (bLabel) labels.push({ id: `${edge.id}:b`, at: loop.labelB, label: bLabel, selected });
         continue;
       }
-      const a = aLabel && { label: aLabel, key: labelKey(edge.source, data.aName) };
-      const b = bLabel && { label: bLabel, key: labelKey(edge.target, data.bName) };
+      const keyOf = (node: string, name: string) => (data.merge ? undefined : labelKey(node, name));
       const bends = liveBends(data, s, t, bendDrag);
-      // 描く線と同じ点(LinkEdge と同じ)
-      const drawn = linkLine({ ...edge, data }, s, t, bends, routes);
+      // 描く線と同じ点(LinkEdge と同じ)。幹にまとめた線は、根元の端のラベルを出さない
+      const { fan, ...drawn } = linkLine({ ...edge, data }, s, t, bends, routing);
+      const a =
+        aLabel && fan?.hub !== "a"
+          ? { label: aLabel, key: keyOf(edge.source, data.aName) }
+          : undefined;
+      const b =
+        bLabel && fan?.hub !== "b"
+          ? { label: bLabel, key: keyOf(edge.target, data.bName) }
+          : undefined;
       const ends = { a: edge.source, b: edge.target, aBond: data.aBond, bBond: data.bBond };
-      const bundle = bundleKey(ends);
+      // まとめた線には輪を描かない(真ん中の文字に束の名前を添える)
+      const bundle = data.merge ? undefined : bundleKey(ends);
       if (bundle !== undefined) {
-        const name = bundleName(ends, (n) => (view.longIfNames ? expandIfName(n) : n));
-        bundleLines.push({ id: edge.id, bundle, name, points: drawn.points });
+        bundleLines.push({
+          id: edge.id,
+          bundle,
+          name: bundleName(ends, show),
+          points: drawn.points,
+        });
       }
-      if (data.label) {
+      const middle = data.merge
+        ? mergeBadge(data.merge.bundles.map((e) => (e ? bundleName(e, show) : undefined)))
+        : data.label;
+      if (middle) {
         obstacles.push({
-          center: polylineMidpoint(drawn.points),
-          ...estimateLabelSize(data.label),
+          center: polylineMidpoint(fan ? fan.branch : drawn.points),
+          ...estimateLabelSize(middle),
         });
       }
       labeled.push({
@@ -199,6 +241,7 @@ export function EndLabels() {
         },
         a,
         b,
+        group: data.merge?.links,
       });
     } else if (edge.type === "uplink" && edge.data && !edge.data.vnet && view.showIfLabels) {
       // ホスト(target)側に、ブリッジの members を出す。VNet の箱からの線には出さない
@@ -213,7 +256,7 @@ export function EndLabels() {
         label: { name: lines[0], details: lines.slice(1) },
         key: labelKey(edge.target, edge.data.bridge),
       };
-      const route = routes?.get(edge.id);
+      const route = routing?.routes.get(edge.id);
       labeled.push({
         id: edge.id,
         link: false,
@@ -227,8 +270,49 @@ export function EndLabels() {
       });
     }
   }
+  // 幹にまとめた線(まとめ表示)の幹と、幹の根元のラベル(根元のノードの IF 名の範囲)
+  const fans: FanTrunk[] = [];
+  const edgeById = new Map(edges.map((edge) => [edge.id, edge]));
+  for (const shape of routing ? fanShapes(routing.routes) : []) {
+    const members = shape.lines.flatMap((id) => {
+      const edge = edgeById.get(id);
+      return edge?.type === "link" && edge.data ? [{ edge, data: edge.data }] : [];
+    });
+    if (members.length === 0) continue;
+    const links = members.flatMap(({ edge }) => linksOfEdge(edge));
+    const medias = new Set(members.map(({ data }) => data.media));
+    const media: Media = medias.size === 1 ? members[0].data.media : "copper";
+    const highlights = members.flatMap(({ edge }) => {
+      const shared = edge.selected ? routing?.routes.get(edge.id)?.fan?.shared : undefined;
+      return shared ? [shared] : [];
+    });
+    fans.push({ shape, links, media, highlights });
+    const hub = getInternalNode(shape.node);
+    const names = members.flatMap(({ edge, data }) => {
+      const atSource = edge.source === shape.node;
+      if (atSource ? data.aBridge : data.bBridge) return [];
+      return atSource ? (data.merge?.aNames ?? [data.aName]) : (data.merge?.bNames ?? [data.bName]);
+    });
+    if (!hub || !view.showIfLabels || names.length === 0) continue;
+    const show = (n: string) => (view.longIfNames ? expandIfName(n) : n);
+    const text = { label: { name: ifRangeText(names.map(show)), details: [] } };
+    labeled.push({
+      id: `fan:${shape.key}`,
+      link: false,
+      selected: members.every(({ edge }) => edge.selected === true),
+      line: {
+        a: labelEnd(hub, text),
+        b: { node: `fan:${shape.key}`, center: shape.trunk[1], text: [] },
+        points: shape.trunk,
+        ...(shape.slot ? { ends: { a: shape.slot, b: { index: 0, count: 1 } } } : {}),
+      },
+      a: text,
+      group: links,
+    });
+  }
+
   const ends = placeEndLabels(labeled.map(({ line }) => line));
-  labeled.forEach(({ id, link, selected, line, a, b }, i) => {
+  labeled.forEach(({ id, link, selected, line, a, b, group }, i) => {
     obstacles.push(...lineObstacles(line, ends[i]));
     for (const [end, text] of [
       ["a", a],
@@ -240,7 +324,11 @@ export function EndLabels() {
         at: ends[i][end],
         label: text.label,
         selected,
-        move: { key: text.key, line, end, link: link ? id : undefined },
+        move:
+          text.key === undefined
+            ? undefined
+            : { key: text.key, line, end, link: link ? id : undefined },
+        group,
       });
     }
   });
@@ -289,15 +377,25 @@ export function EndLabels() {
   return (
     <>
       <BundleRings rings={bundleRings(bundleLines, obstacles)} showNames={view.showIfLabels} />
+      <FanTrunks fans={fans} />
       <EdgeLabelRenderer>
         {labels.map((item) => {
-          const { id, at, label, selected, move } = item;
+          const { id, at, label, selected, move, group } = item;
           const classes = [
             "link-if-label",
             selected && "selected",
             movable && move && "movable nodrag nopan",
+            movable && group && "clickable nodrag nopan",
             move && dragged?.key === move.key && "dragging",
           ];
+          const groupHandlers =
+            movable && group
+              ? {
+                  title: `まとめた ${group.length} 本の線。クリックで、すべて選択`,
+                  onClick: () => selectLinks(group),
+                  onContextMenu: (e: MouseEvent<HTMLDivElement>) => openLinksMenu(e, group),
+                }
+              : {};
           const handlers =
             movable && move
               ? {
@@ -319,7 +417,7 @@ export function EndLabels() {
                     );
                   },
                 }
-              : {};
+              : groupHandlers;
           return (
             <Label key={id} at={at} className={classes.filter(Boolean).join(" ")} {...handlers}>
               {label.name !== undefined && <div>{label.name}</div>}

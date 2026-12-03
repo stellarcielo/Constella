@@ -150,6 +150,15 @@ export function Toolbar() {
         <button
           type="button"
           className="toolbar-button"
+          aria-pressed={view.mergeLinks}
+          title="線をまとめて表示する(YAML は変えません)。同じ 2 台の間の 2 本以上の線は太い 1 本に、1 台の同じ辺から 3 台以上へ出る線は 1 本の幹から枝分かれさせる。クリックでまとめた線をすべて選ぶ"
+          onClick={() => uiStore.getState().setView({ mergeLinks: !view.mergeLinks })}
+        >
+          線をまとめる
+        </button>
+        <button
+          type="button"
+          className="toolbar-button"
           aria-pressed={view.showIfLabels}
           title="リンク両端の IF 名を表示する"
           onClick={() => uiStore.getState().setView({ showIfLabels: !view.showIfLabels })}

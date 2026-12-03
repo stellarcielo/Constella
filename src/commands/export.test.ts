@@ -17,6 +17,7 @@ function setup(choose: string | null = "/tmp/out.svg") {
     showVlan: true,
     groupKinds: ["site", "rack", "vlan", "subnet", "as"] as GroupKind[],
     showGuests: true,
+    mergeLinks: false,
   };
   const deps = {
     platform: {

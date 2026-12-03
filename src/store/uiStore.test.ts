@@ -116,6 +116,7 @@ describe("uiStore: 表示オプション", () => {
       showVlan: true,
       groupKinds: ["site", "rack", "vlan", "subnet", "as"],
       showGuests: true,
+      mergeLinks: false,
       snapToGrid: false,
     });
   });
@@ -135,6 +136,7 @@ describe("uiStore: 表示オプション", () => {
       showVlan: true,
       groupKinds: ["site", "rack", "vlan", "subnet", "as"],
       showGuests: true,
+      mergeLinks: false,
       snapToGrid: false,
     };
     expect(JSON.parse(storage.data.get("constella.view") ?? "")).toEqual(saved);
@@ -162,6 +164,13 @@ describe("uiStore: 表示オプション", () => {
     expect(createUiStore(memoryStorage('{"showIp":false}')).getState().view.snapToGrid).toBe(false);
   });
 
+  it("線のまとめ表示を覚えておく。前の版で保存した設定には無いので、既定(まとめない)にする", () => {
+    expect(createUiStore(memoryStorage('{"mergeLinks":true}')).getState().view.mergeLinks).toBe(
+      true,
+    );
+    expect(createUiStore(memoryStorage('{"showIp":false}')).getState().view.mergeLinks).toBe(false);
+  });
+
   it("枠の種類は、知っている種類だけを読み込む", () => {
     const view = createUiStore(memoryStorage('{"groupKinds":["vlan","floor",3]}')).getState().view;
     expect(view.groupKinds).toEqual(["vlan"]);
@@ -172,7 +181,7 @@ describe("uiStore: 表示オプション", () => {
 
   it("表示レイヤーを選ぶと、表示オプションをまとめて設定し、長い名前などはそのまま(フェーズ3-3)", () => {
     const store = createUiStore();
-    store.getState().setView({ longIfNames: true, showYaml: false });
+    store.getState().setView({ longIfNames: true, showYaml: false, mergeLinks: true });
     store.getState().setLayer("l2");
     expect(store.getState().view).toEqual({
       showIfLabels: true,
@@ -184,6 +193,7 @@ describe("uiStore: 表示オプション", () => {
       showVlan: true,
       groupKinds: ["vlan"],
       showGuests: true,
+      mergeLinks: true,
       snapToGrid: false,
     });
   });

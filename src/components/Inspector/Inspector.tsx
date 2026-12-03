@@ -1,6 +1,7 @@
 // 右側のインスペクタ(SPEC 6章)。選んでいるものに合わせて表示を切り替える。
 // グループを選んでいれば、メンバーも選んでいるが、グループのインスペクタを出す(SPEC 7.5)。
 // 何も選んでいないときは、トポロジ全体のタイトルと説明(meta)を編集でき、グループの一覧を出す。
+// リンクだけを複数選んでいるときは、その一覧を出し、行から 1 本を選べる(まとめた線の中の 1 本など。SPEC 7.3)。
 
 import { editCommands } from "../../commands";
 import {
@@ -17,6 +18,7 @@ import {
   updateMeta,
 } from "../../core";
 import { topologyStore, useTopology } from "../../store";
+import { useIfNameFormatter } from "../ifNames";
 import { BridgeInspector } from "./BridgeInspector";
 import { DeviceInspector } from "./DeviceInspector";
 import { CommitInput, CommitTextarea, Field } from "./fields";
@@ -82,8 +84,15 @@ function SelectionSummary({
   const topology = useTopology((s) => s.topology);
   const catalog = useTopology((s) => s.catalog);
   const selected = useTopology((s) => s.selection.links);
+  const show = useIfNameFormatter();
   const edit = topologyStore.getState().edit;
   const problem = bundleProblem(topology, selected);
+  const linksOnly = devices + bridges === 0;
+  const picked = linksOnly ? topology.links.filter((l) => selected.includes(l.id)) : [];
+  const endText = (link: Link, end: "a" | "b") => {
+    const ep = link[end];
+    return ep ? `${ep.device}:${show(ep.iface)}` : "?";
+  };
   return (
     <>
       <header className="inspector-header">
@@ -135,6 +144,28 @@ function SelectionSummary({
           選択したものを削除
         </button>
       </section>
+      {picked.length > 0 && (
+        <section className="inspector-section">
+          <h3>選んでいるリンク</h3>
+          <ul className="link-pick-list">
+            {picked.map((link) => (
+              <li key={link.id}>
+                <button
+                  type="button"
+                  className="link-pick mono"
+                  title="このリンクだけを選ぶ"
+                  onClick={() =>
+                    topologyStore.getState().setSelection({ devices: [], links: [link.id] })
+                  }
+                >
+                  {endText(link, "a")} ↔ {endText(link, "b")}
+                  {link.label && <span className="link-pick-label">{link.label}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

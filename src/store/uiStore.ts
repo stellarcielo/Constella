@@ -68,6 +68,8 @@ export interface ViewOptions {
   groupKinds: GroupKind[];
   /** ゲスト(VM・コンテナ)とホストの枠を表示する(フェーズ4-1) */
   showGuests: boolean;
+  /** 同じ 2 台の間の 2 本以上の線を、1 本にまとめて描く(ツールバーの「線をまとめる」。SPEC 7.3) */
+  mergeLinks: boolean;
   /** 機器を動かす・置くときに、アイコンの中心を背景の点(方眼)に合わせる(ツールバーの「グリッド」。SPEC 7.4) */
   snapToGrid: boolean;
 }
@@ -82,6 +84,7 @@ export const DEFAULT_VIEW: ViewOptions = {
   showVlan: true,
   groupKinds: [...LAYER_GROUP_KINDS],
   showGuests: true,
+  mergeLinks: false,
   snapToGrid: false,
 };
 const VIEW_STORAGE_KEY = "constella.view";
@@ -283,6 +286,7 @@ function loadView(storage?: ViewStorage): ViewOptions {
       showVlan,
       groupKinds,
       showGuests,
+      mergeLinks,
       snapToGrid,
     } = saved as Record<string, unknown>;
     return {
@@ -298,6 +302,7 @@ function loadView(storage?: ViewStorage): ViewOptions {
         ? GROUP_KINDS.filter((kind) => groupKinds.includes(kind))
         : DEFAULT_VIEW.groupKinds,
       showGuests: typeof showGuests === "boolean" ? showGuests : DEFAULT_VIEW.showGuests,
+      mergeLinks: typeof mergeLinks === "boolean" ? mergeLinks : DEFAULT_VIEW.mergeLinks,
       snapToGrid: typeof snapToGrid === "boolean" ? snapToGrid : DEFAULT_VIEW.snapToGrid,
     };
   } catch {

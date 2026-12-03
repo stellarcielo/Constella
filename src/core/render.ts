@@ -52,12 +52,13 @@ import {
   selfLoop,
   slotOffset,
 } from "./linkGeometry";
+import { fanShapes, type LineRoute, straightFanRoutes } from "./fans";
+import { ifRangeText, mergeBadge, mergeLinkGroups } from "./linkMerge";
 import { linkMedia } from "./media";
 import {
   attachEnds,
   bridgeRouteNode,
   deviceRouteNode,
-  type OrthogonalRoute,
   orthogonalRoutes,
   type RouteLine,
   type RouteNode,
@@ -94,6 +95,8 @@ export interface RenderOptions {
   groupKinds?: readonly GroupKind[];
   /** ゲスト(VM・コンテナ)とホストの枠を描くか(ツールバーの「ゲスト」) */
   showGuests?: boolean;
+  /** 同じ 2 台の間の 2 本以上の線を、1 本にまとめて描くか(ツールバーの「線をまとめる」) */
+  mergeLinks?: boolean;
   /** モデルのアイコンの画像(アイコンのフォルダのファイル名 → data: URL。SPEC 5.1)。書き出しに埋め込む */
   iconImages?: ReadonlyMap<string, string>;
   /** 図のまわりの余白 */
@@ -423,8 +426,14 @@ export function renderSvg(
     }),
     ({ bundle }) => bundleKey(bundle),
   );
+  // まとめ表示(SPEC 7.3)では、同じ 2 台の間の 2 本以上の線を 1 本にする(組の最初の線で描く)
+  const items = (
+    options.mergeLinks
+      ? mergeLinkGroups(drawable, ({ na, nb }) => ({ a: na, b: nb }))
+      : drawable.map((d) => [d])
+  ).map((members) => ({ ...members[0], members }));
   const slots = parallelSlots(
-    drawable.map(({ link, na, nb }) => ({ id: link.id, source: na, target: nb })),
+    items.map(({ link, na, nb }) => ({ id: link.id, source: na, target: nb })),
   );
   const lines: string[] = [];
   const linkLabels: string[] = [];
@@ -483,22 +492,26 @@ export function renderSvg(
       ? [{ id: `uplink:${key}`, key, host, bridge, target: host, vnet }]
       : [];
   });
-  const routes: ReadonlyMap<string, OrthogonalRoute> = orthogonal
+  // ブリッジの箱の側には IF 名ラベルが付かない(ブリッジとホストの間の線は、ホストの側だけ)。
+  // まとめ表示では、リンクの線を幹にまとめる(SPEC 7.3。まっすぐの線の図では、幹にまとめた線だけ道筋がある)
+  const linkRouteLines = items.flatMap(({ link, a, b, na, nb }): RouteLine[] =>
+    na === nb || bentKey(na, nb)
+      ? []
+      : [
+          {
+            id: link.id,
+            a: na,
+            b: nb,
+            labeled: { a: na === a.device, b: nb === b.device },
+            mergeable: true,
+          },
+        ],
+  );
+  const mergeLinks = options.mergeLinks ?? false;
+  const routes: ReadonlyMap<string, LineRoute> = orthogonal
     ? orthogonalRoutes(
         [
-          // ブリッジの箱の側には IF 名ラベルが付かない(ブリッジとホストの間の線は、ホストの側だけ)
-          ...drawable.flatMap(({ link, a, b, na, nb }): RouteLine[] =>
-            na === nb || bentKey(na, nb)
-              ? []
-              : [
-                  {
-                    id: link.id,
-                    a: na,
-                    b: nb,
-                    labeled: { a: na === a.device, b: nb === b.device },
-                  },
-                ],
-          ),
+          ...linkRouteLines,
           ...uplinks.map(({ id, key, target, vnet }) => ({
             id,
             a: key,
@@ -507,8 +520,11 @@ export function renderSvg(
           })),
         ],
         routeNodes,
+        { fans: mergeLinks },
       )
-    : new Map();
+    : mergeLinks
+      ? straightFanRoutes(linkRouteLines, routeNodes)
+      : new Map();
   // 両端の IF 名ラベルは、線を全部集めてから置く(同じデバイスに付くラベルを重ねない。SPEC 7.3)。
   // 手で動かしたラベルは、その位置に置く(key はラベルの位置のキー。ブリッジ側の端には無い)
   const labeled: { line: LabeledLine; a?: IfLabel; b?: IfLabel }[] = [];
@@ -530,13 +546,23 @@ export function renderSvg(
   const show = (name: string) => (labelOptions.longIfNames ? expandIfName(name) : name);
   const bundleLines: BundleLine[] = [];
   const obstacles: BundleObstacle[] = [];
-  for (const { link, a, b, na, nb, bundle } of drawable) {
+  for (const { link, a, b, na, nb, bundle, members } of items) {
     const slot = slots.get(link.id) ?? { index: 0, count: 1 };
     const ca = centerOf(na);
     const cb = centerOf(nb);
-    // 束ねている bond があれば、IF 名の下に添える(フェーズ4-3 Q2)
-    const endLabel = (ep: typeof a, node: string) => {
-      if (node !== ep.device) return undefined;
+    const merged = members.length > 1;
+    const route = na === nb ? undefined : routes.get(link.id);
+    // 幹にまとめた線(SPEC 7.3)。根元の端のラベルは、幹の根元にまとめて出す
+    const fan = route?.fan;
+    // 束ねている bond があれば、IF 名の下に添える(フェーズ4-3 Q2)。
+    // まとめた線の端には、IF 名を範囲で出す(Gi0/1-4。IP などの行は出さない)
+    const endLabel = (ep: typeof a, node: string, end: "a" | "b"): IfLabel | undefined => {
+      if (node !== ep.device || fan?.hub === end) return undefined;
+      if (merged) {
+        if (!labelOptions.showIfName) return undefined;
+        const names = members.map((m) => (m.na === node ? m.a.iface : m.b.iface));
+        return { name: ifRangeText(names.map(show)), details: [] };
+      }
       const device = t.devices.get(ep.device);
       const info = interfaceInfo(device, ep.iface);
       return ifLabel(
@@ -548,8 +574,8 @@ export function renderSvg(
         vlanSettingsOf(device, ep.iface)?.info,
       );
     };
-    const aLabel = endLabel(a, na);
-    const bLabel = endLabel(b, nb);
+    const aLabel = endLabel(a, na, "a");
+    const bLabel = endLabel(b, nb, "b");
     const aLines = aLabel ? ifLabelLines(aLabel) : [];
     const bLines = bLabel ? ifLabelLines(bLabel) : [];
     let path: string;
@@ -570,33 +596,52 @@ export function renderSvg(
       // 直角の線の図では、曲げていない線は自動の道筋にし、曲げた線の端はアイコンからまっすぐ出す
       const key = bendKey(na, nb);
       const via = key === undefined ? [] : orientBends(t.bends.get(key) ?? [], na, nb);
-      const route = routes.get(link.id);
       const bent = linkPoints(ca, cb, via, slotOffset(slot), reversed);
       const points =
         route?.points ??
         (orthogonal
           ? attachEnds(bent, routeNodes.get(na) as RouteNode, routeNodes.get(nb) as RouteNode)
           : bent);
-      path = polylinePath(points, n);
-      center = polylineMidpoint(points);
+      // 幹にまとめた線は、枝だけを描く(幹と横の線は、あとでまとめて 1 回描く)
+      const drawn = fan ? fan.branch : points;
+      path = polylinePath(drawn, n);
+      center = polylineMidpoint(drawn);
       for (const p of points) bounds.add(p.x, p.y, p.x, p.y);
-      const inBundle = bundleKey(bundle);
+      // まとめた線には、束ねた線の輪を描かない(真ん中の文字に束の名前を添える)
+      const inBundle = merged ? undefined : bundleKey(bundle);
       if (inBundle !== undefined) {
         bundleLines.push({ id: link.id, bundle: inBundle, name: bundleName(bundle, show), points });
       }
       labeled.push({
         line: {
-          a: labelEnd(na, ca, aLines, linkEndKey(a, na)),
-          b: labelEnd(nb, cb, bLines, linkEndKey(b, nb)),
+          // まとめた線の端のラベルは、手で動かせない(1 本ずつのラベルの位置は使わない)
+          a: labelEnd(na, ca, aLines, merged ? undefined : linkEndKey(a, na)),
+          b: labelEnd(nb, cb, bLines, merged ? undefined : linkEndKey(b, nb)),
           slot,
           reversed,
           via,
-          ...(orthogonal ? { points } : {}),
-          ...(route ? { ends: route.ends } : {}),
+          ...(orthogonal || fan ? { points } : {}),
+          ...(route?.ends ? { ends: route.ends } : {}),
         },
         a: aLabel,
         b: bLabel,
       });
+    }
+    if (merged) {
+      // まとめた線は太くする。線の種類が混ざっていれば、銅線と同じ灰色の実線
+      const medias = new Set(members.map((m) => linkMedia(m.link, t, catalog)));
+      const media = medias.size === 1 ? [...medias][0] : "copper";
+      lines.push(`<path d="${path}" fill="none" stroke-width="4" ${MEDIA_STYLES[media]}/>`);
+      const text = mergeBadge(
+        members.map((m) =>
+          bundleKey(m.bundle) === undefined ? undefined : bundleName(m.bundle, show),
+        ),
+      );
+      const size = estimateLabelSize(text);
+      const style = { font: FONT, fontSize: 11, color: THEME.text, border: true, bold: true };
+      linkLabels.push(label(center, text, size, style, bounds));
+      obstacles.push({ center, ...size });
+      continue;
     }
     lines.push(
       `<path d="${path}" fill="none" stroke-width="2" ${MEDIA_STYLES[linkMedia(link, t, catalog)]}/>`,
@@ -634,6 +679,42 @@ export function renderSvg(
       });
     }
   }
+  // 幹と横の線(まとめ表示。SPEC 7.3)。線の種類が混ざっていれば、銅線と同じ灰色の実線。
+  // 分かれ目に点を打ち、幹の根元に、根元のノードの IF 名を範囲で出す
+  const itemById = new Map(items.map((item) => [item.link.id, item]));
+  for (const shape of fanShapes(routes)) {
+    const fanItems = shape.lines.flatMap((id) => itemById.get(id) ?? []);
+    const links = fanItems.flatMap((item) => item.members);
+    const medias = new Set(links.map((m) => linkMedia(m.link, t, catalog)));
+    const media = medias.size === 1 ? [...medias][0] : "copper";
+    const color = /stroke="([^"]+)"/.exec(MEDIA_STYLES[media])?.[1] ?? THEME.textMuted;
+    for (const part of [shape.trunk, shape.bus]) {
+      if (!part) continue;
+      for (const p of part) bounds.add(p.x, p.y, p.x, p.y);
+      lines.push(
+        `<path d="${polylinePath(part, n)}" fill="none" stroke-width="2" ${MEDIA_STYLES[media]}/>`,
+      );
+    }
+    for (const dot of shape.dots) {
+      lines.push(`<circle cx="${n(dot.x)}" cy="${n(dot.y)}" r="3.5" fill="${color}"/>`);
+    }
+    const names = links.flatMap((m) => {
+      const ep = m.na === shape.node ? m.a : m.b;
+      return ep.device === shape.node ? [ep.iface] : [];
+    });
+    if (!labelOptions.showIfName || names.length === 0) continue;
+    const text = ifRangeText(names.map(show));
+    labeled.push({
+      line: {
+        a: labelEnd(shape.node, centerOf(shape.node), [text]),
+        b: { node: `fan:${shape.key}`, center: shape.trunk[1], text: [] },
+        points: shape.trunk,
+        ...(shape.slot ? { ends: { a: shape.slot, b: { index: 0, count: 1 } } } : {}),
+      },
+      a: { name: text, details: [] },
+    });
+  }
+
   const ends = placeEndLabels(labeled.map(({ line }) => line));
   labeled.forEach(({ line, a, b }, i) => {
     if (a) linkLabels.push(ifLabelSvg(ends[i].a, a, bounds));

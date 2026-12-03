@@ -2,6 +2,8 @@
 // 曲げる点があれば、その点を順に通る折れ線にする(点のつまみは BendHandles が出す)。
 // 直角の線の図では、曲げていない線は自動の道筋(routes.ts)にする。
 // 中央にリンクのラベルを出し、同じ 2 台の間の複数リンクは平行にずらす。線の色と種類は media で決まる(Canvas.css)。
+// まとめ表示(SPEC 7.3)では、同じ 2 台の間の 2 本以上の線を太い 1 本にして、中央に本数(×4)を出す。
+// 幹にまとめた線は、枝だけを描く(幹と横の線は FanTrunks がまとめて描く)。
 // ブリッジへのリンクはブリッジの箱につなぐ。両端の IF 名(その下に IP・VLAN。フェーズ3-2)は、
 // 同じデバイスに付くほかの線のラベルと重ならないよう、EndLabels がまとめて置いて描く。
 
@@ -12,10 +14,14 @@ import {
   type EdgeProps,
   useInternalNode,
 } from "@xyflow/react";
-import type { HTMLAttributes, ReactNode } from "react";
+import type { HTMLAttributes, MouseEvent, ReactNode } from "react";
 import {
+  type BundleEnds,
+  bundleName,
+  expandIfName,
   type InterfaceInfo,
   type Media,
+  mergeBadge,
   type Point,
   polylineMidpoint,
   polylinePath,
@@ -23,6 +29,7 @@ import {
 } from "../../core";
 import { useUi } from "../../store";
 import { type EdgeBends, iconCenter, liveBends } from "./geometry";
+import { openLinksMenu, selectLinks } from "./merged";
 import type { CanvasNode } from "./nodes";
 import { linkLine, useRoutes } from "./routes";
 
@@ -51,7 +58,18 @@ export type LinkEdgeData = {
   /** VLAN の行を書く IF の情報(ポートに書いていなければ、束ねている bond。vlanSettingsOf) */
   aVlan?: InterfaceInfo;
   bVlan?: InterfaceInfo;
+  /** まとめた線(まとめ表示。SPEC 7.3)。2 本以上の線を 1 本にして描くときだけある */
+  merge?: MergedLinks;
 } & EdgeBends;
+
+/** まとめた線の中身(source 側・target 側の IF 名は、線ごとに links と同じ順) */
+export interface MergedLinks {
+  links: string[];
+  aNames: string[];
+  bNames: string[];
+  /** 線ごとの束(LAG)。束ねていなければ undefined */
+  bundles: (BundleEnds | undefined)[];
+}
 
 export type LinkEdgeType = Edge<LinkEdgeData, "link">;
 
@@ -60,7 +78,9 @@ export function LinkEdge({ id, source, target, data, selected }: EdgeProps<LinkE
   const t = useInternalNode<CanvasNode>(target);
   // この線の点をドラッグしている間だけ、描き直す
   const drag = useUi((u) => (u.bendDrag?.key === data?.bendKey ? u.bendDrag : undefined));
-  const routes = useRoutes();
+  const routing = useRoutes();
+  const longIfNames = useUi((u) => u.view.longIfNames);
+  const selecting = useUi((u) => u.mode === "select");
   if (!s || !t || !data) return null;
 
   let path: string;
@@ -71,15 +91,38 @@ export function LinkEdge({ id, source, target, data, selected }: EdgeProps<LinkE
     center = loop.label;
   } else {
     const bends = liveBends(data, s, t, drag);
-    const { points } = linkLine({ id, source, target, data }, s, t, bends, routes);
-    path = polylinePath(points);
-    center = polylineMidpoint(points);
+    const { points, fan } = linkLine({ id, source, target, data }, s, t, bends, routing);
+    const drawn = fan ? fan.branch : points;
+    path = polylinePath(drawn);
+    center = polylineMidpoint(drawn);
   }
 
   return (
     <>
       <BaseEdge id={id} path={path} interactionWidth={14} />
-      {data.label && (
+      {data.merge && (
+        <EdgeLabelRenderer>
+          <Label
+            at={center}
+            className={`link-label merge-badge${selected ? " selected" : ""}${selecting ? " clickable nodrag nopan" : ""}`}
+            {...(selecting
+              ? {
+                  title: `まとめた ${data.merge.links.length} 本の線。クリックで、すべて選択`,
+                  onClick: () => data.merge && selectLinks(data.merge.links),
+                  onContextMenu: (e: MouseEvent<HTMLDivElement>) =>
+                    data.merge && openLinksMenu(e, data.merge.links),
+                }
+              : {})}
+          >
+            {mergeBadge(
+              data.merge.bundles.map((ends) =>
+                ends ? bundleName(ends, (n) => (longIfNames ? expandIfName(n) : n)) : undefined,
+              ),
+            )}
+          </Label>
+        </EdgeLabelRenderer>
+      )}
+      {data.label && !data.merge && (
         <EdgeLabelRenderer>
           <Label at={center} className={`link-label${selected ? " selected" : ""}`}>
             {data.label}

@@ -138,6 +138,12 @@ describe("render", () => {
     expect(await svg({ layer: "l3" })).not.toContain(">VLAN 10</text>");
     expect(await svg({ showIfLabels: false })).not.toContain(">Gi0/0</text>");
     expect(await svg({ longIfNames: true })).toContain(">GigabitEthernet0/0</text>");
+    const two = good.replace(
+      "  - { a: r1:Gi0/0, b: s1:Gi0/1 }",
+      "  - { a: r1:Gi0/0, b: s1:Gi0/1 }\n  - { a: r1:Gi0/1, b: s1:Gi0/2 }",
+    );
+    expect(await svg({ yaml: two })).not.toContain(">×2</text>");
+    expect(await svg({ yaml: two, mergeLinks: true })).toContain(">×2</text>");
     const wrong = await call("render", { yaml: good, layer: "l9" });
     expect(wrong.error).toBe(true);
   });

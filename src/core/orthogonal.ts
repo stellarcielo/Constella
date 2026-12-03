@@ -2,9 +2,26 @@
 // 上下に離れた 2 台は縦 → 横 → 縦、横に並んだ 2 台は横 → 縦 → 横で結ぶ(縦にすき間があれば縦を優先)。
 // 同じ機器の同じ辺から出る線は、行き先の向きの順に出る位置をずらし、中ほどの線(縦 → 横 → 縦なら横の線)が
 // ほかの線と重なるときは、交わりが少なくなる順に段をずらす。中ほどの線は、IF 名ラベルの多い端から離す。
+// まとめ表示(SPEC 7.3)では、同じ辺から 3 台以上へ出る線を 1 本の幹にまとめ、幹の先の横の線から枝を下ろす
+// (幹は 1 本の線として出る位置を決め、横の線は 1 本の中ほどの線として段を決める。fans.ts)。
 // 機器は避けない。
 
 import { BRIDGE_BOX } from "./bridges";
+import {
+  dedupePoints,
+  fanGap,
+  type FanPart,
+  fanPoints,
+  levelShare,
+  type LineRoute,
+  OPPOSITE,
+  OUTWARD,
+  type PlannedFan,
+  planFans,
+  type Side,
+  orientation,
+  sideOf,
+} from "./fans";
 import {
   NAME_BOTTOM,
   NAME_DETAIL_LINE,
@@ -34,13 +51,17 @@ export interface RouteLine {
    * 中ほどの線を、ラベルの多い端から離して、そちらの端の区間を長くするため
    */
   labeled?: { a: boolean; b: boolean };
+  /** まとめ表示で幹にまとめてよい線(リンクの線。ブリッジとホストの間の点線は入れない) */
+  mergeable?: boolean;
 }
 
-export interface OrthogonalRoute {
+export interface OrthogonalRoute extends LineRoute {
   /** 線の点(端 a から端 b の順)。端は、アイコンの中の、辺から出る位置 */
   points: Point[];
   /** 両端が、その辺から出る線のうち何本目か(gap は出る位置をずらす幅。IF 名ラベルを段違いにするため) */
   ends: { a: Slot; b: Slot };
+  /** 幹にまとめた線(まとめ表示)の、幹と枝 */
+  fan?: FanPart;
 }
 
 /** デバイスのアイコン(52px 角)の半分 */
@@ -51,14 +72,10 @@ const ICON_REACH = 30;
 const BOX_MARGIN = 4;
 /** 辺の角(丸めてある)から、出る位置を離す幅 */
 const CORNER = 6;
-/** 縦(横)から出すのに要る、2 台のすき間 */
-const MIN_GAP = 24;
 /** 中ほどの線の段の間隔(いちばん狭いとき) */
 const MIN_TRACK_GAP = 4;
 /** 同じ段の候補とみなす、中ほどの線の位置の差 */
 const TRACK_NEAR = 2 * PARALLEL_GAP;
-/** 中ほどの線を、すき間のどこまで片方へ寄せるか(IF 名ラベルの多い端の、ラベルの場所を空ける) */
-const TRACK_BIAS = 1 / 3;
 const EPS = 1e-6;
 
 /** デバイスのノード。details はデバイス名の下の行(ホストの IP など。表示しているときだけ) */
@@ -90,16 +107,6 @@ export function bridgeRouteNode(center: Point, lines = 0): RouteNode {
   };
 }
 
-type Side = "top" | "bottom" | "left" | "right";
-
-/** 辺から外へ向かう向き */
-const OUTWARD: Record<Side, Point> = {
-  top: { x: 0, y: -1 },
-  bottom: { x: 0, y: 1 },
-  left: { x: -1, y: 0 },
-  right: { x: 1, y: 0 },
-};
-
 /**
  * 出る位置をずらす向き(外へ向かう向き (x, y) に対して (-y, x)。linkGeometry の endLabelPositions と同じ)。
  * 1 本の線の両端の辺は向かい合うので、この向きは逆になる
@@ -123,38 +130,57 @@ interface Planned {
   labelsB: number;
 }
 
-/** 辺から出る線の端 */
+/** 幹にまとめた線の組(まとめ表示)。幹の根元の、出る位置も持つ */
+interface FanRoute {
+  plan: PlannedFan;
+  /** 組の線(plan.members の順) */
+  members: Planned[];
+  hub: RouteNode;
+  slot: Slot;
+  port: Point;
+  /** 根元の辺から出る線のうち、IF 名ラベルが付くものの数 */
+  labels: number;
+}
+
+/** 辺から出る線の端。幹の根元は、組の線をまとめて 1 つの端にする(fan) */
 interface PortEnd {
-  planned: Planned;
+  planned?: Planned;
+  fan?: FanRoute;
   end: "a" | "b";
   node: string;
   other: string;
   self: RouteNode;
-  toward: RouteNode;
+  /** 行き先(幹なら、枝の先のノードの中心の平均) */
+  toward: Point;
   side: Side;
+  index: number;
+  labeled: boolean;
 }
 
-/** 中ほどの線。lo・hi は線の範囲、level は線の位置(縦 → 横 → 縦なら y) */
+/** 中ほどの線(幹の先の横の線も)。lo・hi は線の範囲、level は線の位置(縦 → 横 → 縦なら y) */
 interface Track {
-  planned: Planned;
+  owner: Planned | FanRoute;
+  index: number;
   lo: number;
   hi: number;
   level: number;
   /** level を置いてよい範囲(2 台のすき間) */
   min: number;
   max: number;
-  /** level の小さい側(上か左)の機器から来る線と、大きい側へ出る線の位置 */
-  enter: number;
-  leave: number;
+  /** level の小さい側(上か左)の機器から来る線と、大きい側へ出る線の位置(幹の横の線は、枝の数だけある) */
+  enter: number[];
+  leave: number[];
 }
 
 /**
  * 直角の線の道筋(キー = 線の ID)。ノードの無い線と、自分自身へのリンクは入れない。
- * 同じ入力なら同じ結果になる(同じ向きの線の順は lines の順で決める)
+ * 同じ入力なら同じ結果になる(同じ向きの線の順は lines の順で決める)。
+ * fans なら、まとめてよい線(mergeable)を幹にまとめる(まとめ表示)
  */
 export function orthogonalRoutes(
   lines: readonly RouteLine[],
   nodes: ReadonlyMap<string, RouteNode>,
+  options: { fans?: boolean } = {},
 ): Map<string, OrthogonalRoute> {
   const planned: Planned[] = [];
   lines.forEach((line, index) => {
@@ -177,21 +203,52 @@ export function orthogonalRoutes(
     });
   });
 
-  assignPorts(planned);
+  // 幹にまとめる線の組(まとめ表示)
+  const byIndex = new Map(planned.map((p) => [p.index, p]));
+  const fans: FanRoute[] = [];
+  const fanOf = new Map<Planned, { fan: FanRoute; hub: "a" | "b" }>();
+  if (options.fans) {
+    for (const plan of planFans(lines, nodes)) {
+      const members = plan.members.map((m) => byIndex.get(m.index) as Planned);
+      const fan: FanRoute = {
+        plan,
+        members,
+        hub: nodes.get(plan.hub) as RouteNode,
+        slot: { index: 0, count: 1 },
+        port: (nodes.get(plan.hub) as RouteNode).center,
+        labels: 0,
+      };
+      fans.push(fan);
+      plan.members.forEach((m, i) => fanOf.set(members[i], { fan, hub: m.hub }));
+    }
+  }
+
+  assignPorts(planned, fanOf);
 
   const vertical: Track[] = [];
   const horizontal: Track[] = [];
   for (const p of planned) {
+    if (fanOf.has(p)) continue;
     const track = trackOf(p);
     if (track) (p.vertical ? vertical : horizontal).push(track);
   }
-  const levels = new Map<Planned, number>();
+  for (const fan of fans) {
+    const track = fanTrackOf(fan, fanOf);
+    const side = fan.plan.side;
+    if (track) (side === "top" || side === "bottom" ? vertical : horizontal).push(track);
+  }
+  const levels = new Map<Planned | FanRoute, number>();
   for (const tracks of [vertical, horizontal]) {
-    for (const [track, level] of assignLevels(tracks)) levels.set(track.planned, level);
+    for (const [track, level] of assignLevels(tracks)) levels.set(track.owner, level);
   }
 
   const routes = new Map<string, OrthogonalRoute>();
   for (const p of planned) {
+    const membership = fanOf.get(p);
+    if (membership) {
+      routes.set(p.line.id, fanRoute(p, membership, levels.get(membership.fan)));
+      continue;
+    }
     const level = levels.get(p);
     const { portA: a, portB: b } = p;
     let points: Point[];
@@ -206,80 +263,137 @@ export function orthogonalRoutes(
   return routes;
 }
 
-/** 縦 → 横 → 縦にするか。縦のすき間を優先し、どちらのすき間も足りなければ undefined */
-function orientation(na: RouteNode, nb: RouteNode): boolean | undefined {
-  const [upper, lower] = na.center.y <= nb.center.y ? [na, nb] : [nb, na];
-  const gapY = lower.center.y - lower.extent.top - (upper.center.y + upper.extent.bottom);
-  if (gapY >= MIN_GAP) return true;
-  const [left, right] = na.center.x <= nb.center.x ? [na, nb] : [nb, na];
-  const gapX = right.center.x - right.extent.left - (left.center.x + left.extent.right);
-  if (gapX >= MIN_GAP) return false;
-  return undefined;
+/** 幹にまとめた線の道筋。幹の根元 → 幹の先 → 横の線 → 枝の先(level が無ければ、まっすぐ) */
+function fanRoute(
+  p: Planned,
+  { fan, hub }: { fan: FanRoute; hub: "a" | "b" },
+  level: number | undefined,
+): OrthogonalRoute {
+  const root = fan.port;
+  const far = hub === "a" ? p.portB : p.portA;
+  const vertical = fan.plan.side === "top" || fan.plan.side === "bottom";
+  let shared: Point[];
+  let branch: Point[];
+  if (level === undefined) {
+    shared = [root];
+    branch = [root, far];
+  } else {
+    const turn = vertical ? { x: root.x, y: level } : { x: level, y: root.y };
+    const split = vertical ? { x: far.x, y: level } : { x: level, y: far.y };
+    shared = dedupePoints([root, turn, split]);
+    branch = [split, far];
+  }
+  const part: FanPart = { key: fan.plan.key, hub, node: fan.plan.hub, shared, branch };
+  return { points: fanPoints(part), ends: { a: p.slotA, b: p.slotB }, fan: part };
 }
 
 /**
  * 同じノードの同じ辺から出る線の、出る位置を決める。行き先がずらす向きのどちら寄りかの順に並べ、
  * 辺の中に収まるように間隔を詰める。同じ 2 台の間の線は、両端で同じ並びになるよう、
- * ID の小さいノードの側では lines の順、大きいノードの側では逆の順にする
+ * ID の小さいノードの側では lines の順、大きいノードの側では逆の順にする。
+ * 幹にまとめた線の組(fanOf)は、根元の辺では 1 本の線として扱い、組の線すべてを同じ位置から出す
  */
-function assignPorts(planned: Planned[]): void {
+function assignPorts(
+  planned: Planned[],
+  fanOf: ReadonlyMap<Planned, { fan: FanRoute; hub: "a" | "b" }>,
+): void {
   const groups = new Map<string, PortEnd[]>();
+  const trunks = new Set<FanRoute>();
+  const push = (end: PortEnd) => {
+    const key = `${end.node}\u0000${end.side}`;
+    const group = groups.get(key);
+    if (group) group.push(end);
+    else groups.set(key, [end]);
+  };
   for (const p of planned) {
     if (p.vertical === undefined) continue;
     const { na, nb } = p;
-    const sideA: Side = p.vertical
-      ? nb.center.y > na.center.y
-        ? "bottom"
-        : "top"
-      : nb.center.x > na.center.x
-        ? "right"
-        : "left";
-    const sideB = OPPOSITE[sideA];
-    const ends: PortEnd[] = [
-      { planned: p, end: "a", node: p.line.a, other: p.line.b, self: na, toward: nb, side: sideA },
-      { planned: p, end: "b", node: p.line.b, other: p.line.a, self: nb, toward: na, side: sideB },
-    ];
-    for (const end of ends) {
-      const key = `${end.node}\u0000${end.side}`;
-      const group = groups.get(key);
-      if (group) group.push(end);
-      else groups.set(key, [end]);
+    const sideA = sideOf(p.vertical, na, nb);
+    const membership = fanOf.get(p);
+    for (const [end, node, other, self, toward, side] of [
+      ["a", p.line.a, p.line.b, na, nb, sideA],
+      ["b", p.line.b, p.line.a, nb, na, OPPOSITE[sideA]],
+    ] as const) {
+      if (membership?.hub === end) {
+        // 幹の根元(組で 1 回だけ)
+        const { fan } = membership;
+        if (trunks.has(fan)) continue;
+        trunks.add(fan);
+        const fars = fan.members.map((m) => (fanOf.get(m)?.hub === "a" ? m.nb : m.na));
+        push({
+          fan,
+          end,
+          node,
+          other: fan.plan.key,
+          self,
+          toward: {
+            x: fars.reduce((sum, n) => sum + n.center.x, 0) / fars.length,
+            y: fars.reduce((sum, n) => sum + n.center.y, 0) / fars.length,
+          },
+          side,
+          index: fan.members[0].index,
+          labeled: fan.members.some((m) => {
+            const hub = fanOf.get(m)?.hub ?? "a";
+            return m.line.labeled?.[hub] ?? true;
+          }),
+        });
+        continue;
+      }
+      push({
+        planned: p,
+        end,
+        node,
+        other,
+        self,
+        toward: toward.center,
+        side,
+        index: p.index,
+        labeled: p.line.labeled?.[end] ?? true,
+      });
     }
   }
   for (const group of groups.values()) {
     const { side, self } = group[0];
     const n = across(side);
     const along = (end: PortEnd) =>
-      (end.toward.center.x - self.center.x) * n.x + (end.toward.center.y - self.center.y) * n.y;
+      (end.toward.x - self.center.x) * n.x + (end.toward.y - self.center.y) * n.y;
     group.sort((p, q) => {
       const d = along(p) - along(q);
       if (Math.abs(d) > EPS) return d;
       if (p.other !== q.other) return p.other < q.other ? -1 : 1;
-      const order = p.planned.index - q.planned.index;
+      const order = p.index - q.index;
       return p.node < p.other ? order : -order;
     });
     const count = group.length;
-    const labels = group.filter((end) => end.planned.line.labeled?.[end.end] ?? true).length;
+    const labels = group.filter((end) => end.labeled).length;
     const spread = (side === "top" || side === "bottom" ? self.half.x : self.half.y) - CORNER;
     const gap = count > 1 ? Math.min(PARALLEL_GAP, (2 * Math.max(spread, 0)) / (count - 1)) : 0;
     group.forEach((end, index) => {
       const slot: Slot = { index, count, gap };
       const offset = (index - (count - 1) / 2) * gap;
       const port = { x: self.center.x + n.x * offset, y: self.center.y + n.y * offset };
-      if (end.end === "a") {
-        end.planned.slotA = slot;
-        end.planned.portA = port;
-        end.planned.labelsA = labels;
-      } else {
-        end.planned.slotB = slot;
-        end.planned.portB = port;
-        end.planned.labelsB = labels;
+      const set = (p: Planned, at: "a" | "b") => {
+        if (at === "a") {
+          p.slotA = slot;
+          p.portA = port;
+          p.labelsA = labels;
+        } else {
+          p.slotB = slot;
+          p.portB = port;
+          p.labelsB = labels;
+        }
+      };
+      if (end.fan) {
+        end.fan.slot = slot;
+        end.fan.port = port;
+        end.fan.labels = labels;
+        for (const m of end.fan.members) set(m, fanOf.get(m)?.hub ?? "a");
+      } else if (end.planned) {
+        set(end.planned, end.end);
       }
     });
   }
 }
-
-const OPPOSITE: Record<Side, Side> = { top: "bottom", bottom: "top", left: "right", right: "left" };
 
 /** 中ほどの線。出る位置がそろっていて(まっすぐ結べる)、中ほどの線が要らなければ undefined */
 function trackOf(p: Planned): Track | undefined {
@@ -296,17 +410,58 @@ function trackOf(p: Planned): Track | undefined {
   const max = main(second.center) - (p.vertical ? second.extent.top : second.extent.left);
   // IF 名ラベルの付く線の多い端から離して、そちらの端の区間(ラベルを置く)を長くする
   const [near, far] = aFirst ? [p.labelsA, p.labelsB] : [p.labelsB, p.labelsA];
-  const share =
-    near + far === 0 ? 0.5 : Math.min(Math.max(near / (near + far), TRACK_BIAS), 1 - TRACK_BIAS);
   return {
-    planned: p,
+    owner: p,
+    index: p.index,
     lo: Math.min(cross(portA), cross(portB)),
     hi: Math.max(cross(portA), cross(portB)),
-    level: min + (max - min) * share,
+    level: min + (max - min) * levelShare(near, far),
     min,
     max,
-    enter: cross(enter),
-    leave: cross(leave),
+    enter: [cross(enter)],
+    leave: [cross(leave)],
+  };
+}
+
+/**
+ * 幹の先の横の線(1 本の中ほどの線として段を決める)。範囲は幹と枝のすべての位置にわたり、
+ * 置いてよい範囲は、根元のノードといちばん近い枝の先のノードの間。枝がどれも幹と同じ位置なら undefined
+ */
+function fanTrackOf(
+  fan: FanRoute,
+  fanOf: ReadonlyMap<Planned, { fan: FanRoute; hub: "a" | "b" }>,
+): Track | undefined {
+  const { side } = fan.plan;
+  const vertical = side === "top" || side === "bottom";
+  const cross = (q: Point) => (vertical ? q.x : q.y);
+  const fars = fan.members.map((m) => {
+    const hub = fanOf.get(m)?.hub ?? "a";
+    return hub === "a"
+      ? { node: m.nb, port: m.portB, labels: m.labelsB }
+      : { node: m.na, port: m.portA, labels: m.labelsA };
+  });
+  const root = cross(fan.port);
+  const drops = fars.map(({ port }) => cross(port));
+  const lo = Math.min(root, ...drops);
+  const hi = Math.max(root, ...drops);
+  if (hi - lo < 0.5) return undefined;
+  const { min, max, hubFirst } = fanGap(
+    fan.hub,
+    fars.map(({ node }) => node),
+    side,
+  );
+  const farLabels = Math.max(...fars.map(({ labels }) => labels));
+  const [near, far] = hubFirst ? [fan.labels, farLabels] : [farLabels, fan.labels];
+  return {
+    owner: fan,
+    index: fan.members[0].index,
+    lo,
+    hi,
+    level: min + (max - min) * levelShare(near, far),
+    min,
+    max,
+    enter: hubFirst ? [root] : drops,
+    leave: hubFirst ? drops : [root],
   };
 }
 
@@ -376,10 +531,12 @@ function trackOrder(cluster: readonly Track[]): Track[] {
   const before = new Map<Track, Set<Track>>(cluster.map((t) => [t, new Set<Track>()]));
   for (const s of cluster) {
     for (const t of cluster) {
-      if (s !== t && (inside(t, s.enter) || inside(s, t.leave))) before.get(t)?.add(s);
+      if (s !== t && (s.enter.some((at) => inside(t, at)) || t.leave.some((at) => inside(s, at)))) {
+        before.get(t)?.add(s);
+      }
     }
   }
-  const tie = (s: Track, t: Track) => s.level - t.level || s.planned.index - t.planned.index;
+  const tie = (s: Track, t: Track) => s.level - t.level || s.index - t.index;
   const rest = new Set(cluster);
   const order: Track[] = [];
   while (rest.size > 0) {

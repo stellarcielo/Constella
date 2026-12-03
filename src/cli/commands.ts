@@ -57,6 +57,7 @@ const RENDER_OPTIONS = {
   "no-if-labels": { type: "boolean" },
   "no-guests": { type: "boolean" },
   "no-groups": { type: "boolean" },
+  "merge-links": { type: "boolean" },
 } as const;
 
 export function helpText(deps: Pick<CliDeps, "version" | "defaultDirs">): string {
@@ -65,7 +66,7 @@ export function helpText(deps: Pick<CliDeps, "version" | "defaultDirs">): string
 使い方:
   constella validate <ファイル…> [--json] [--strict]
   constella render <ファイル> [-o <出力.svg>] [--layer all|l1|l2|l3] [--long-names]
-                   [--no-if-labels] [--no-guests] [--no-groups]
+                   [--no-if-labels] [--no-guests] [--no-groups] [--merge-links]
   constella mcp
 
 validate  図を確かめ、問題を「ファイル:行:桁: error / warning: メッセージ」の形で出す
@@ -78,6 +79,8 @@ render    図を SVG にする(-o を省くと標準出力に出す)
   --no-if-labels     IF 名ラベルを出さない
   --no-guests        ゲスト(VM・コンテナ)とブリッジを出さない
   --no-groups        グループの枠を出さない
+  --merge-links      線をまとめて描く(同じ 2 台の間の線は太い 1 本に、
+                     1 台から 3 台以上へ広がる線は幹と枝に)
 mcp       MCP サーバーとして動く(標準入出力でやり取りする。AI アシスタントに登録して使う)
 
 共通のオプション:
@@ -252,6 +255,7 @@ async function render(
     "no-if-labels"?: boolean;
     "no-guests"?: boolean;
     "no-groups"?: boolean;
+    "merge-links"?: boolean;
   },
   source: ModelSource,
   deps: CliDeps,
@@ -284,6 +288,7 @@ async function render(
     showIfLabels: !options["no-if-labels"],
     showGuests: !options["no-guests"],
     showGroups: !options["no-groups"],
+    mergeLinks: options["merge-links"] ?? false,
     iconImages: await deps.iconImages(source),
   });
   if (options.output === undefined) {

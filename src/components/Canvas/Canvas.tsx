@@ -3,6 +3,8 @@
 // ドラッグ中は、ほかの機器(グリッドを使うときは方眼にも)そろうように、また同じ行・列の機器と等間隔になるように
 // 吸い付かせる(SPEC 7.4)。
 // 右クリックでは、右クリックのメニューを出す(SPEC 7.6)。
+// まとめ表示(SPEC 7.3)では、同じ 2 台の間の 2 本以上の線を 1 本の線(まとめた線)にする。選択はリンクの ID で持ち、
+// まとめた線は、まとめたリンクのどれかを選んでいれば選んでいる印を付ける。
 
 import {
   applyEdgeChanges,
@@ -10,6 +12,7 @@ import {
   Background,
   BackgroundVariant,
   Controls,
+  type Edge,
   type EdgeChange,
   type EdgeMouseHandler,
   type EdgeTypes,
@@ -52,6 +55,7 @@ import {
   type IssueTarget,
   interfaceInfo,
   linkMedia,
+  mergeLinkGroups,
   type ModelCatalog,
   groupBundles,
   parallelSlots,
@@ -87,6 +91,7 @@ import { GroupFrames } from "./GroupFrames";
 import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH, DeviceNode, type DeviceNodeType } from "./DeviceNode";
 import { iconCenter } from "./geometry";
 import { LinkEdge, type LinkEdgeType } from "./LinkEdge";
+import { linksOfEdge, mergedEdgeId } from "./merged";
 import type { CanvasEdge, CanvasNode } from "./nodes";
 import { SnapGuides } from "./SnapGuides";
 import { UplinkEdge, type UplinkEdgeType } from "./UplinkEdge";
@@ -110,11 +115,30 @@ const SNAP = 8;
  * 枠(2px)の少し外から引く(動かしている機器は手前に描くので、枠に重なると両端の短い線が隠れる)
  */
 const SPACING = { band: DEVICE_ICON_BOX, inset: DEVICE_ICON_BOX / 2 + 6 };
+/**
+ * 選んだ線が表すリンク。まとめた線は、まとめたリンクのうち今選んでいるもの(1 本も選んでいなければ、すべて)。
+ * インスペクタでまとめた線の 1 本だけを選んだときも、その選択を保つ
+ */
+function selectedLinksOf(edges: readonly Edge[]): string[] {
+  const current = new Set(topologyStore.getState().selection.links);
+  return edges.flatMap((edge) => {
+    const ids = linksOfEdge(edge as CanvasEdge);
+    if (ids.length <= 1) return ids;
+    const kept = ids.filter((id) => current.has(id));
+    return kept.length > 0 ? kept : ids;
+  });
+}
 const onDelete = ({ nodes, edges }: OnSelectionChangeParams) =>
   topologyStore.getState().deleteElements({
     devices: nodes.map((n) => n.id),
-    links: edges.map((e) => e.id),
+    links: selectedLinksOf(edges),
   });
+/** まとめた線をクリック(⇧・⌘ なし)したら、まとめたリンクをすべて選ぶ(1 本だけ選んでいたときも) */
+const onEdgeClick: EdgeMouseHandler<CanvasEdge> = (e, edge) => {
+  if (e.shiftKey || e.metaKey || edge.type !== "link" || !edge.data?.merge) return;
+  if (uiStore.getState().mode !== "select") return;
+  topologyStore.getState().setSelection({ devices: [], links: edge.data.merge.links });
+};
 /** 接続モードでブリッジの箱をクリックしたら、ポートを選ばずにそのブリッジを端にする(フェーズ4-2) */
 const onNodeClick: NodeMouseHandler<CanvasNode> = (_e, node) => {
   if (node.type !== "bridge") {
@@ -140,10 +164,11 @@ const onEdgeContextMenu: EdgeMouseHandler<CanvasEdge> = (e, edge) => {
   e.preventDefault();
   if (edge.type !== "link") return;
   const { links } = topologyStore.getState().selection;
+  const ids = linksOfEdge(edge);
   openContextMenu(
     e,
     { kind: "links" },
-    links.includes(edge.id) ? undefined : { devices: [], links: [edge.id] },
+    ids.some((id) => links.includes(id)) ? undefined : { devices: [], links: ids },
   );
 };
 /** 範囲選択した機器を囲む枠の右クリック */
@@ -187,6 +212,7 @@ function CanvasInner() {
   const placing = useTopology((s) => s.placing);
   const mode = useUi((s) => s.mode);
   const showGuests = useUi((s) => s.view.showGuests);
+  const mergeLinks = useUi((s) => s.view.mergeLinks);
   const { screenToFlowPosition, getNodes, getInternalNode, fitView, setViewport, getZoom } =
     useReactFlow();
 
@@ -258,9 +284,9 @@ function CanvasInner() {
   const derived = useMemo(
     () => ({
       nodes: buildNodes(topology, autoPositions, catalog, issues, showGuests),
-      edges: buildEdges(topology, autoPositions, catalog, issues),
+      edges: buildEdges(topology, autoPositions, catalog, issues, mergeLinks),
     }),
-    [topology, autoPositions, catalog, issues, showGuests],
+    [topology, autoPositions, catalog, issues, showGuests, mergeLinks],
   );
 
   // ストア側が変わったら作り直す。React Flow が測ったノードの大きさは引き継ぐ
@@ -278,7 +304,7 @@ function CanvasInner() {
       const shown = new Set(getNodes().map((n) => n.id));
       const next = keepGroupSelection(
         topologyStore.getState().selection,
-        { devices: nodes.map((n) => n.id), links: edges.map((e) => e.id) },
+        { devices: nodes.map((n) => n.id), links: selectedLinksOf(edges) },
         (id) => shown.has(id),
       );
       setCanvasSelection(next);
@@ -298,13 +324,13 @@ function CanvasInner() {
         selection.devices,
       ),
     );
-    setEdges(withSelection(derived.edges, selection.links));
+    setEdges(withEdgeSelection(derived.edges, selection.links));
   } else if (selection !== prevSelection) {
     // 選択だけが変わったとき(インスペクタ・貼り付け・⌘A など)は、選択の印だけを合わせる
     setPrevSelection(selection);
     if (selection !== canvasSelection) {
       setNodes((ns) => withSelection(ns, selection.devices));
-      setEdges((es) => withSelection(es, selection.links));
+      setEdges((es) => withEdgeSelection(es, selection.links));
     }
   }
 
@@ -477,6 +503,7 @@ function CanvasInner() {
         onSelectionChange={onSelectionChange}
         onDelete={onDelete}
         onNodeClick={onNodeClick}
+        onEdgeClick={onEdgeClick}
         onPaneClick={onPaneClick}
         onNodeContextMenu={onNodeContextMenu}
         onEdgeContextMenu={onEdgeContextMenu}
@@ -484,6 +511,8 @@ function CanvasInner() {
         onPaneContextMenu={onPaneContextMenu}
         deleteKeyCode={DELETE_KEYS}
         disableKeyboardA11y
+        // 線にフォーカスを置かない(クリックした線に、React Flow のフォーカスの色が付いて、選んだ色にならないため)
+        edgesFocusable={false}
         multiSelectionKeyCode={MULTI_SELECT_KEYS}
         // 接続モードでは、うっかり動かしたり選択したりしないように止める
         nodesDraggable={selecting}
@@ -606,6 +635,7 @@ function buildEdges(
   autoPositions: ReadonlyMap<string, Position>,
   catalog: ModelCatalog,
   issues: Issue[],
+  mergeLinks: boolean,
 ): CanvasEdge[] {
   const problems = worstProblems(issues, (target) =>
     target.kind === "link" ? target.id : undefined,
@@ -634,18 +664,66 @@ function buildEdges(
   const drawable = groupBundles(ends, ({ na, nb, aBond, bBond }) =>
     bundleKey({ a: na, b: nb, aBond, bBond }),
   );
+  // まとめ表示(SPEC 7.3)では、同じ 2 台の間の 2 本以上の線を 1 本にする(組の最初の線で描く。render.ts と同じ)
+  const items = (
+    mergeLinks
+      ? mergeLinkGroups(drawable, ({ na, nb }) => ({ a: na, b: nb }))
+      : drawable.map((d) => [d])
+  ).map((members) => ({ ...members[0], members }));
   const slots = parallelSlots(
-    drawable.map(({ link, na, nb }) => ({ id: link.id, source: na, target: nb })),
+    items.map(({ link, na, nb }) => ({ id: link.id, source: na, target: nb })),
   );
   const ipText = clusterIpText(t);
-  const links = drawable.map(({ link, a, b, na, nb, aBond, bBond }): LinkEdgeType => {
-    const media = linkMedia(link, t, catalog);
-    const problem = problems.get(link.id);
+  const links = items.map(({ link, a, b, na, nb, aBond, bBond, members }): LinkEdgeType => {
     const slot = slots.get(link.id) ?? { index: 0, count: 1 };
-    const aInfo = interfaceInfo(t.devices.get(a.device), a.iface);
-    const bInfo = interfaceInfo(t.devices.get(b.device), b.iface);
     // 曲げた線の点(SPEC 7.3)。同じ 2 台の間の線は、同じ点を通る
     const key = bendKey(na, nb);
+    const bends = {
+      bendKey: key,
+      bends: (key !== undefined && t.bends.get(key)) || [],
+      sourceAt: nodePosition(t, autoPositions, na),
+      targetAt: nodePosition(t, autoPositions, nb),
+    };
+    if (members.length > 1) {
+      // まとめた線。線の種類が混ざっていれば、銅線と同じ灰色の実線にする。問題はいちばん重いもの
+      const medias = new Set(members.map((m) => linkMedia(m.link, t, catalog)));
+      const media = medias.size === 1 ? [...medias][0] : "copper";
+      const problem = members.reduce<Severity | undefined>(
+        (w, m) => worse(w, problems.get(m.link.id)),
+        undefined,
+      );
+      const sideOf = (m: (typeof members)[number], node: string) => (m.na === node ? m.a : m.b);
+      return {
+        id: mergedEdgeId(link.id),
+        type: "link",
+        source: na,
+        target: nb,
+        className: `media-${media} merged${problem ? ` problem-${problem}` : ""}`,
+        data: {
+          media,
+          aName: a.iface,
+          bName: b.iface,
+          slotIndex: slot.index,
+          slotCount: slot.count,
+          aBridge: na !== a.device,
+          bBridge: nb !== b.device,
+          merge: {
+            links: members.map((m) => m.link.id),
+            aNames: members.map((m) => sideOf(m, na).iface),
+            bNames: members.map((m) => sideOf(m, nb).iface),
+            bundles: members.map((m) => {
+              const ends = { a: m.na, b: m.nb, aBond: m.aBond, bBond: m.bBond };
+              return bundleKey(ends) === undefined ? undefined : ends;
+            }),
+          },
+          ...bends,
+        },
+      };
+    }
+    const media = linkMedia(link, t, catalog);
+    const problem = problems.get(link.id);
+    const aInfo = interfaceInfo(t.devices.get(a.device), a.iface);
+    const bInfo = interfaceInfo(t.devices.get(b.device), b.iface);
     return {
       id: link.id,
       type: "link",
@@ -669,10 +747,7 @@ function buildEdges(
         bBond,
         aVlan: vlanSettingsOf(t.devices.get(a.device), a.iface)?.info,
         bVlan: vlanSettingsOf(t.devices.get(b.device), b.iface)?.info,
-        bendKey: key,
-        bends: (key !== undefined && t.bends.get(key)) || [],
-        sourceAt: nodePosition(t, autoPositions, na),
-        targetAt: nodePosition(t, autoPositions, nb),
+        ...bends,
       },
     };
   });
@@ -732,6 +807,15 @@ function worstProblems(
     result.set(key, issue.severity);
   }
   return result;
+}
+
+/** 線の選択の印を、選んでいるリンクに合わせる。まとめた線は、まとめたリンクのどれかを選んでいれば選ぶ */
+function withEdgeSelection(edges: CanvasEdge[], links: string[]): CanvasEdge[] {
+  const selected = new Set(links);
+  const shown = edges.flatMap((edge) =>
+    linksOfEdge(edge).some((id) => selected.has(id)) ? [edge.id] : [],
+  );
+  return withSelection(edges, shown);
 }
 
 /** 選択の印を ids に合わせる。変わらない要素や、何も変わらない配列はそのまま返す */
