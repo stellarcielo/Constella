@@ -4,7 +4,7 @@
 // SDN の VNet も、ホストの中のブリッジとして同じ箱で描く(フェーズ4-6)。VNet の箱は、ゲストがつながって
 // いるホストと、位置を覚えているホストにだけ描く(フェーズ4-6 Q1)。
 
-import { renameBendNodes } from "./bendKeys";
+import { renamePairNodes } from "./bendKeys";
 import { ifNameKey } from "./ifname";
 import { nextLogicalIfName, removeLogicalIf, renameLogicalIf } from "./logicalIfs";
 import { findVnet, zoneOfVnet } from "./sdn";
@@ -219,8 +219,8 @@ export function renameBridge(t: Topology, host: string, oldName: string, newName
   if (t.labelLayout.has(from)) {
     t.labelLayout = new Map([...t.labelLayout].map(([k, o]) => [k === from ? to : k, o]));
   }
-  // 曲げた線の点(キーの片方が箱の ID)
-  renameBendNodes(t, (node) => (node === from ? to : node));
+  // 曲げた線の点と飛び先表示(キーの片方が箱の ID)
+  renamePairNodes(t, (node) => (node === from ? to : node));
 }
 
 /**

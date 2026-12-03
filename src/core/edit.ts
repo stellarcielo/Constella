@@ -1,8 +1,9 @@
 // トポロジの編集操作(SPEC 7章)。
 // 引数のトポロジを直接書き換える。ストアでは Immer の produce の中で呼ぶ。
 
-import { renameBendNodes } from "./bendKeys";
+import { renamePairNodes } from "./bendKeys";
 import { removeBendsOf } from "./bends";
+import { removeJumpsOf } from "./jumps";
 import { bridgeKey, parseBridgeKey, resolveBridgeKey } from "./bridges";
 import { resolveGuest } from "./hosts";
 import { ifNameKey } from "./ifname";
@@ -115,6 +116,7 @@ export function removeDevices(t: Topology, ids: Iterable<string>): void {
     if (ep && removed.has(ep.device)) t.labelLayout.delete(key);
   }
   removeBendsOf(t, removed);
+  removeJumpsOf(t, removed);
   t.links = t.links.filter(
     (l) => !(l.a && removed.has(l.a.device)) && !(l.b && removed.has(l.b.device)),
   );
@@ -192,7 +194,7 @@ export function renameDevice(t: Topology, oldId: string, newId: string): void {
       return [ep?.device === oldId ? endpointToString({ ...ep, device: newId }) : key, offset];
     }),
   );
-  renameBendNodes(t, (node) => {
+  renamePairNodes(t, (node) => {
     if (node === oldId) return newId;
     const bridge = parseBridgeKey(node);
     return bridge?.host === oldId ? bridgeKey(newId, bridge.bridge) : node;

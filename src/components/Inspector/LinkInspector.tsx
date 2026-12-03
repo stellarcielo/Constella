@@ -1,4 +1,5 @@
 // リンクのインスペクタ: 両端(表示だけ)、両端のトランシーバ、media、label。曲げた線をまっすぐに戻す。
+// 飛び先表示(SPEC 7.3)を切り替える。
 
 import {
   bidiPartner,
@@ -46,6 +47,8 @@ export function LinkInspector({ link }: { link: Link }) {
   const bent = bendKey !== undefined && topology.bends.has(bendKey);
   // 直角の線の図では、曲げる点を消すと自動の直角の線に戻る(SPEC 7.3)
   const orthogonal = topology.routing === "orthogonal";
+  // 飛び先表示(同じ 2 台の間の線すべて。SPEC 7.3)。自分自身へのリンクには無い
+  const jump = bendKey !== undefined && topology.jumps.has(bendKey);
 
   return (
     <>
@@ -122,6 +125,20 @@ export function LinkInspector({ link }: { link: Link }) {
             onClick={() => topologyStore.getState().resetBends([bendKey])}
           >
             {orthogonal ? "直角の線に戻す" : "まっすぐに戻す"}
+          </button>
+        )}
+        {bendKey !== undefined && (
+          <button
+            type="button"
+            className="inspector-button"
+            title={
+              jump
+                ? "線の真ん中も描いて、ふつうの線に戻す(同じ 2 台の間の線すべて)"
+                : "線の真ん中を描かず、両端に相手の名前の札を出す(同じ 2 台の間の線すべて)"
+            }
+            onClick={() => topologyStore.getState().setJumps([bendKey], !jump)}
+          >
+            {jump ? "線でつなぐ" : "飛び先表示にする"}
           </button>
         )}
         <button

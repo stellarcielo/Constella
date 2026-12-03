@@ -4,7 +4,7 @@
 // ストアには、ドロップしたときに 1 回だけ書く。
 // 同じ 2 台の間の線は同じ点を通るので、つまみは 2 台の組ごとに 1 組だけ出す。選択モードのときだけ出す。
 // 直角の線の図では、自動の道筋の角と区間につまみを出し、ドラッグすると、その形のまま手で曲げた線にする。
-// 幹にまとめた線(まとめ表示。SPEC 7.3)には、つまみを出さない。
+// 幹にまとめた線(まとめ表示。SPEC 7.3)と、飛び先表示の線には、つまみを出さない。
 // 縦か横の区間の丸をドラッグすると、区間ごと横(縦)に動かす(両端の角が動き、直角のまま。端の区間は角だけ動く)。
 // ReactFlow の子として置く(フローの座標変換と、ドラッグ中の位置を使うため)。
 
@@ -80,7 +80,8 @@ export function BendHandles() {
   for (const edge of edges) {
     const key = edge.type === "link" ? edge.data?.bendKey : undefined;
     if (!edge.selected || edge.type !== "link" || !edge.data || key === undefined) continue;
-    if (routes.has(key)) continue;
+    // 飛び先表示の線は、真ん中を描かないので曲げられない(SPEC 7.3)
+    if (routes.has(key) || edge.data.jump) continue;
     const s = getInternalNode(edge.source);
     const t = getInternalNode(edge.target);
     if (!s || !t || s.hidden || t.hidden) continue;

@@ -213,11 +213,19 @@ function CanvasInner() {
   const mode = useUi((s) => s.mode);
   const showGuests = useUi((s) => s.view.showGuests);
   const mergeLinks = useUi((s) => s.view.mergeLinks);
-  const { screenToFlowPosition, getNodes, getInternalNode, fitView, setViewport, getZoom } =
-    useReactFlow();
+  const {
+    screenToFlowPosition,
+    getNodes,
+    getInternalNode,
+    fitView,
+    setViewport,
+    setCenter,
+    getZoom,
+  } = useReactFlow();
 
   // 表示位置の要求: ファイルを開いたとき・新規のとき(_viewport が無ければ全体が見えるように)と、
-  // 問題パネルで項目を選んだとき(そのデバイスが見えるように。今より拡大はしない)。
+  // 問題パネルで項目を選んだとき(そのデバイスが見えるように。今より拡大はしない)と、
+  // 飛び先表示の札をクリックしたとき(もう一方の端の札が真ん中に来るように。拡大率は変えない。SPEC 7.3)。
   // 座標の無いデバイスを並べている間は、並べ終わるまで待つ
   const viewRequest = useUi((s) => s.viewRequest);
   const handledView = useRef(0);
@@ -226,6 +234,9 @@ function CanvasInner() {
     handledView.current = viewRequest.id;
     if (viewRequest.viewport) {
       void setViewport(viewRequest.viewport);
+    } else if (viewRequest.center) {
+      const { x, y } = viewRequest.center;
+      void setCenter(x, y, { zoom: getZoom(), duration: 300 });
     } else if (viewRequest.focus) {
       void fitView({
         nodes: viewRequest.focus.map((id) => ({ id })),
@@ -236,7 +247,7 @@ function CanvasInner() {
     } else {
       void fitView({ padding: 0.2, maxZoom: 1.5 });
     }
-  }, [viewRequest, placing, fitView, setViewport, getZoom]);
+  }, [viewRequest, placing, fitView, setViewport, setCenter, getZoom]);
 
   // 矢印キーで選択中の機器を動かす。React Flow 標準の矢印キー操作は機器にフォーカスがあるときしか
   // 効かないので止め(disableKeyboardA11y)、delete キーや C と同じくフォーカスの位置に関係なく効かせる
@@ -683,6 +694,8 @@ function buildEdges(
       bends: (key !== undefined && t.bends.get(key)) || [],
       sourceAt: nodePosition(t, autoPositions, na),
       targetAt: nodePosition(t, autoPositions, nb),
+      // 飛び先表示の線(SPEC 7.3)。両端だけを描く(EndLabels・JumpLinks)
+      ...(key !== undefined && t.jumps.has(key) ? { jump: true as const } : {}),
     };
     if (members.length > 1) {
       // まとめた線。線の種類が混ざっていれば、銅線と同じ灰色の実線にする。問題はいちばん重いもの

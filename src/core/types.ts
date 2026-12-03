@@ -108,6 +108,11 @@ export interface Topology {
    * 点はキーの 1 つ目のノードの側から順
    */
   bends: Map<string, Position[]>;
+  /**
+   * 飛び先表示にする線(layout._jumps。SPEC 4.3・7.3)。キーは曲げた線の点と同じ
+   * (線の両端のノードを名前の順に空白でつないだもの)
+   */
+  jumps: Set<string>;
   /** 線の形(layout._routing。SPEC 4.3・7.3) */
   routing: Routing;
   viewport?: Viewport;
@@ -307,6 +312,7 @@ export type IssueCode =
   | "unknown-layout-device"
   | "unknown-label"
   | "unknown-bend"
+  | "unknown-jump"
   | "host-cycle"
   | "duplicate-vmid"
   | "member-in-use"
@@ -341,6 +347,8 @@ export type IssueTarget =
   | { kind: "label"; key: string }
   /** 曲げた線の点(layout._bends のキー) */
   | { kind: "bend"; key: string }
+  /** 飛び先表示にする線(layout._jumps の項目) */
+  | { kind: "jump"; key: string }
   /** field があれば、YAML ではその項目の値を指す。network があれば、networks のその名前を指す */
   | { kind: "group"; index: number; field?: string; network?: string }
   /** SDN のゾーン・VNet。field があれば、YAML ではその項目の値を指す */

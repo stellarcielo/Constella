@@ -1,4 +1,4 @@
-// 曲げた線の点(SPEC 4.3 の layout._bends)のキーと、点の並び。
+// 曲げた線の点(SPEC 4.3 の layout._bends)と、飛び先表示(layout._jumps)のキーと、点の並び。
 // キーは線の両端のノード(デバイスID。ブリッジなら「ホスト:ブリッジ名」)を名前の順に並べて空白でつないだもの、
 // 点はキーの 1 つ目のノードの側から順に並べる。ほかのモジュールに頼らないので、ブリッジの名前の変更
 // (bridges.ts)からも使える。
@@ -28,18 +28,28 @@ export function orientBends(points: readonly Position[], from: string, to: strin
 }
 
 /**
- * ノードの ID の付け替え(デバイスID・ブリッジの名前の変更)に合わせて、キーを書き換える。
- * 名前の順が変われば、点もキーの順に並べ直す
+ * ノードの ID の付け替え(デバイスID・ブリッジの名前の変更)に合わせて、曲げた線の点と飛び先表示(SPEC 4.3)の
+ * キーを書き換える。名前の順が変われば、点もキーの順に並べ直す
  */
-export function renameBendNodes(t: Topology, rename: (node: string) => string): void {
-  if (t.bends.size === 0) return;
-  const next = new Map<string, Position[]>();
-  for (const [key, points] of t.bends) {
+export function renamePairNodes(t: Topology, rename: (node: string) => string): void {
+  const renameKey = (key: string) => {
     const nodes = parseBendKey(key);
     const [a, b] = nodes ? [rename(nodes[0]), rename(nodes[1])] : [];
     const renamed = a !== undefined && b !== undefined ? bendKey(a, b) : undefined;
-    if (a === undefined || b === undefined || renamed === undefined) next.set(key, points);
-    else next.set(renamed, orientBends(points, a, b));
+    return a === undefined || b === undefined || renamed === undefined
+      ? undefined
+      : { key: renamed, a, b };
+  };
+  if (t.bends.size > 0) {
+    const next = new Map<string, Position[]>();
+    for (const [key, points] of t.bends) {
+      const renamed = renameKey(key);
+      if (!renamed) next.set(key, points);
+      else next.set(renamed.key, orientBends(points, renamed.a, renamed.b));
+    }
+    t.bends = next;
   }
-  t.bends = next;
+  if (t.jumps.size > 0) {
+    t.jumps = new Set([...t.jumps].map((key) => renameKey(key)?.key ?? key));
+  }
 }

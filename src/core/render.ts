@@ -54,6 +54,16 @@ import {
 } from "./linkGeometry";
 import { fanShapes, type LineRoute, straightFanRoutes } from "./fans";
 import { ifRangeText, mergeBadge, mergeLinkGroups } from "./linkMerge";
+import {
+  JUMP_TAG_DETAIL_FONT,
+  JUMP_TAG_FONT,
+  JUMP_TAG_LINE,
+  type JumpLine,
+  jumpLayout,
+  jumpReach,
+  jumpTagLines,
+  jumpTagSize,
+} from "./jumps";
 import { linkMedia } from "./media";
 import {
   attachEnds,
@@ -330,6 +340,37 @@ function ifLabelSvg(at: Point, ifLabelValue: IfLabel, bounds: Bounds): string {
   );
 }
 
+/** 飛び先表示の札(SPEC 7.3)。角の丸い箱に相手の名前(その下に、リンクのラベル)。枠は線の色 */
+function jumpTagSvg(at: Point, lines: readonly string[], color: string, bounds: Bounds): string {
+  const size = jumpTagSize(lines);
+  const x = at.x - size.width / 2;
+  const y = at.y - size.height / 2;
+  bounds.add(x, y, x + size.width, y + size.height);
+  const top = at.y - (lines.length * JUMP_TAG_LINE) / 2;
+  const text = lines
+    .map((line, i) => {
+      const size = i === 0 ? JUMP_TAG_FONT : JUMP_TAG_DETAIL_FONT;
+      const baseline = top + JUMP_TAG_LINE * (i + 0.5) + size * 0.35;
+      return (
+        `<text x="${n(at.x)}" y="${n(baseline)}" text-anchor="middle" ` +
+        `font-family="${escapeXml(FONT)}" font-size="${size}"` +
+        `${i === 0 ? ' font-weight="600"' : ""} fill="${i === 0 ? THEME.text : THEME.textMuted}">` +
+        `${escapeXml(line)}</text>`
+      );
+    })
+    .join("");
+  return (
+    `<rect x="${n(x)}" y="${n(y)}" width="${n(size.width)}" height="${n(size.height)}" ` +
+    `rx="${n(Math.min(9, size.height / 2))}" fill="${THEME.labelBg}" stroke="${color}" stroke-width="1.5"/>` +
+    text
+  );
+}
+
+/** media の線の色(MEDIA_STYLES から) */
+function mediaColor(media: Media): string {
+  return /stroke="([^"]+)"/.exec(MEDIA_STYLES[media])?.[1] ?? THEME.textMuted;
+}
+
 /** ブリッジとホストの間の線(SPEC 7.3) */
 interface Uplink {
   id: string;
@@ -478,6 +519,16 @@ export function renderSvg(
     const key = bendKey(na, nb);
     return key !== undefined && t.bends.has(key);
   };
+  // 飛び先表示にする線(SPEC 7.3)。道筋は今までどおり決め、両端だけを描く
+  const jumpKey = (na: string, nb: string) => {
+    const key = bendKey(na, nb);
+    return key !== undefined && t.jumps.has(key);
+  };
+  // 札に出す名前(デバイスは名前、ブリッジの箱は「ホスト:ブリッジ名」)
+  const nodeName = (id: string): string => {
+    const device = t.devices.get(id);
+    return device ? resolveLabel(device) : id;
+  };
   // ブリッジとホストの間の線(target はホスト。VNet の箱からは、ゾーンのブリッジの箱かホスト)
   const uplinks = allBridges(t).flatMap(({ key, host, bridge, vnet }): Uplink[] => {
     if (!positions.has(key)) return [];
@@ -503,7 +554,8 @@ export function renderSvg(
             a: na,
             b: nb,
             labeled: { a: na === a.device, b: nb === b.device },
-            mergeable: true,
+            // 飛び先表示の線は、幹にまとめない
+            mergeable: !jumpKey(na, nb),
           },
         ],
   );
@@ -546,11 +598,23 @@ export function renderSvg(
   const show = (name: string) => (labelOptions.longIfNames ? expandIfName(name) : name);
   const bundleLines: BundleLine[] = [];
   const obstacles: BundleObstacle[] = [];
+  // 飛び先表示の線(labeled の何番目か)と、2 台の組ごとの札の中身(リンクのラベルと、まとめた本数)
+  const jumpItems: {
+    index: number;
+    id: string;
+    a: string;
+    b: string;
+    points: Point[];
+    media: Media;
+    width: number;
+  }[] = [];
+  const jumpGroups = new Map<string, { labels: (string | undefined)[]; merged: number }>();
   for (const { link, a, b, na, nb, bundle, members } of items) {
     const slot = slots.get(link.id) ?? { index: 0, count: 1 };
     const ca = centerOf(na);
     const cb = centerOf(nb);
     const merged = members.length > 1;
+    const jump = na !== nb && jumpKey(na, nb);
     const route = na === nb ? undefined : routes.get(link.id);
     // 幹にまとめた線(SPEC 7.3)。根元の端のラベルは、幹の根元にまとめて出す
     const fan = route?.fan;
@@ -606,9 +670,10 @@ export function renderSvg(
       const drawn = fan ? fan.branch : points;
       path = polylinePath(drawn, n);
       center = polylineMidpoint(drawn);
-      for (const p of points) bounds.add(p.x, p.y, p.x, p.y);
-      // まとめた線には、束ねた線の輪を描かない(真ん中の文字に束の名前を添える)
-      const inBundle = merged ? undefined : bundleKey(bundle);
+      // 飛び先表示の線は、描く両端だけを図の範囲に入れる(あとで)
+      if (!jump) for (const p of points) bounds.add(p.x, p.y, p.x, p.y);
+      // まとめた線と飛び先表示の線には、束ねた線の輪を描かない(まとめた線は、真ん中の文字に束の名前を添える)
+      const inBundle = merged || jump ? undefined : bundleKey(bundle);
       if (inBundle !== undefined) {
         bundleLines.push({ id: link.id, bundle: inBundle, name: bundleName(bundle, show), points });
       }
@@ -626,6 +691,25 @@ export function renderSvg(
         a: aLabel,
         b: bLabel,
       });
+      if (jump) {
+        const medias = new Set(members.map((m) => linkMedia(m.link, t, catalog)));
+        jumpItems.push({
+          index: labeled.length - 1,
+          id: link.id,
+          a: na,
+          b: nb,
+          points,
+          // まとめた線は太くする。線の種類が混ざっていれば、銅線と同じ灰色の実線
+          media: medias.size === 1 ? [...medias][0] : "copper",
+          width: merged ? 4 : 2,
+        });
+        const pair = key ?? "";
+        const group = jumpGroups.get(pair) ?? { labels: [], merged: 1 };
+        if (merged) group.merged = members.length;
+        else group.labels.push(link.label);
+        jumpGroups.set(pair, group);
+        continue;
+      }
     }
     if (merged) {
       // まとめた線は太くする。線の種類が混ざっていれば、銅線と同じ灰色の実線
@@ -687,7 +771,7 @@ export function renderSvg(
     const links = fanItems.flatMap((item) => item.members);
     const medias = new Set(links.map((m) => linkMedia(m.link, t, catalog)));
     const media = medias.size === 1 ? [...medias][0] : "copper";
-    const color = /stroke="([^"]+)"/.exec(MEDIA_STYLES[media])?.[1] ?? THEME.textMuted;
+    const color = mediaColor(media);
     for (const part of [shape.trunk, shape.bus]) {
       if (!part) continue;
       for (const p of part) bounds.add(p.x, p.y, p.x, p.y);
@@ -721,6 +805,42 @@ export function renderSvg(
     if (b) linkLabels.push(ifLabelSvg(ends[i].b, b, bounds));
     obstacles.push(...lineObstacles(line, ends[i]));
   });
+
+  // 飛び先表示の線(SPEC 7.3)。両端を IF 名ラベルの少し先まで描き、その先に相手の名前の札を出す
+  const jumpLines = jumpItems.map(({ index, id, a, b, points }): JumpLine => {
+    const { line } = labeled[index];
+    return {
+      id,
+      a,
+      b,
+      points,
+      reach: {
+        a: jumpReach(points, line.a, ends[index].a),
+        b: jumpReach([...points].reverse(), line.b, ends[index].b),
+      },
+    };
+  });
+  const tagLines = (node: string, partner: string) => {
+    const group = jumpGroups.get(bendKey(node, partner) ?? "");
+    return jumpTagLines(nodeName(partner), group?.labels ?? [], group?.merged);
+  };
+  const jumps = jumpLayout(jumpLines, (node, partner) => jumpTagSize(tagLines(node, partner)));
+  for (const { id, media, width } of jumpItems) {
+    for (const part of Object.values(jumps.stubs.get(id) ?? {})) {
+      for (const p of part) bounds.add(p.x, p.y, p.x, p.y);
+      lines.push(
+        `<path d="${polylinePath(part, n)}" fill="none" stroke-width="${width}" ${MEDIA_STYLES[media]}/>`,
+      );
+    }
+  }
+  const jumpMedia = new Map(jumpItems.map(({ id, media }) => [id, media]));
+  for (const tag of jumps.tags) {
+    const text = tagLines(tag.node, tag.partner);
+    const medias = new Set(tag.lines.map((id) => jumpMedia.get(id) ?? "copper"));
+    const media = medias.size === 1 ? [...medias][0] : "copper";
+    linkLabels.push(jumpTagSvg(tag.at, text, mediaColor(media), bounds));
+    obstacles.push({ center: tag.at, ...jumpTagSize(text) });
+  }
 
   // 束ねた線を囲む輪と、その名前(名前は「IF 名」の表示に従う。SPEC 7.3)
   for (const ring of bundleRings(bundleLines, obstacles)) {

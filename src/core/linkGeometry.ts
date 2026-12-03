@@ -265,6 +265,25 @@ function clearDistance(origin: Point, ux: number, uy: number, size: Size, boxes:
 }
 
 /**
+ * 線の端 origin(アイコンの中心から見た位置)から向き dir に進んだとき、アイコンとデバイス名(と、その下の行)を
+ * 抜けて LABEL_GAP 以上離れる距離(飛び先表示の線の端。SPEC 7.3)
+ */
+export function nodeClearance(
+  origin: Point,
+  dir: Point,
+  nameWidth?: number,
+  details?: NameDetails,
+): number {
+  return clearDistance(
+    origin,
+    dir.x,
+    dir.y,
+    { width: 0, height: 0 },
+    avoidBoxes(nameWidth, details),
+  );
+}
+
+/**
  * 両端の IF 名ラベルの中心。線の上の、アイコンとデバイス名のすぐ外側に置く(Q1)。
  * デバイス名の幅(nameWidths)を渡すと、アイコンより幅の広い名前にも重ならないようにする。
  * デバイス名の下の行(details。ホストの IP など)を渡すと、その行にも重ならないようにする。

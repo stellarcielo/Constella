@@ -21,7 +21,7 @@ import type { ModelCatalog, Position, Topology } from "./types";
 
 /**
  * 選んだデバイスと、その間で完結するリンク(両端とも選んだデバイスにある)と座標を取り出す。
- * ホストのブリッジの位置、そのリンクの曲げた点と手で動かしたラベルの位置も一緒に取り出す。
+ * ホストのブリッジの位置、そのリンクの曲げた点・飛び先表示と手で動かしたラベルの位置も一緒に取り出す。
  * 選んだデバイスの入っているグループは、図にあるメンバーをすべて書いて取り出す
  * (貼り付けるとき、メンバーを全部複製したかどうかで扱いを変えるため。SPEC 7.4)
  */
@@ -48,6 +48,9 @@ export function extractFragment(t: Topology, deviceIds: Iterable<string>): Topol
   );
   for (const [key, points] of t.bends) {
     if (bends.has(bendKeyNorm(key))) fragment.bends.set(key, structuredClone(points));
+  }
+  for (const key of t.jumps) {
+    if (bends.has(bendKeyNorm(key))) fragment.jumps.add(key);
   }
   const labels = new Set([...movableLabelKeys(fragment)].map(labelKeyNorm));
   for (const [key, offset] of t.labelLayout) {
@@ -160,6 +163,13 @@ export function pasteFragment(
     if (a !== undefined && b !== undefined && next !== undefined && bends.has(bendKeyNorm(next))) {
       setBends(t, next, orientBends(moveBends(points, offset), a, b));
     }
+  }
+  for (const key of fragment.jumps) {
+    const nodes = parseBendKey(key);
+    const a = nodes && node(nodes[0]);
+    const b = nodes && node(nodes[1]);
+    const next = a !== undefined && b !== undefined ? bendKey(a, b) : undefined;
+    if (next !== undefined && bends.has(bendKeyNorm(next))) t.jumps.add(next);
   }
   const labels = new Set([...movableLabelKeys(t)].map(labelKeyNorm));
   for (const [key, at] of fragment.labelLayout) {

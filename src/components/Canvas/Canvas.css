@@ -419,6 +419,107 @@
   cursor: pointer;
 }
 
+/*
+ * 飛び先表示の線(SPEC 7.3)の両端。線の色・太さ・選んだ印・問題の色は、ふつうの線と同じクラス
+ * (.react-flow__edge と .react-flow__edge-path)で決まる
+ */
+.jump-links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.jump-link {
+  pointer-events: none;
+}
+
+.jump-link .react-flow__edge-path {
+  fill: none;
+}
+
+/* 選んでいる間、隠した真ん中を薄い点線で出す */
+.jump-ghost {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 5;
+  opacity: 0.5;
+}
+
+/* クリックで、そのリンクを選ぶ(見えない太い線) */
+.jump-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+/* 相手の名前の札。枠は線の色(core/jumps.ts の jumpTagSize と大きさを合わせる) */
+.jump-tag {
+  position: absolute;
+  padding: 1.5px 7.5px;
+  border: 1.5px solid var(--media-copper);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.jump-tag-detail {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.jump-tag.media-fiber {
+  border-color: var(--media-fiber);
+}
+
+.jump-tag.media-dac {
+  border-color: var(--media-dac);
+}
+
+.jump-tag.media-wireless {
+  border-style: dashed;
+}
+
+.jump-tag.media-virtual {
+  border-style: dotted;
+}
+
+.jump-tag.problem-warning {
+  border-color: var(--warning);
+}
+
+.jump-tag.problem-error {
+  border-color: var(--error);
+}
+
+.jump-tag.selected {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.jump-tag.selected .jump-tag-detail {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.jump-tag.clickable {
+  pointer-events: all;
+  cursor: pointer;
+}
+
 /* まとめた線の真ん中の本数(×4)と、端の IF 名の範囲。クリックでまとめたリンクをすべて選ぶ */
 .link-label.merge-badge {
   border: 1px solid var(--border);

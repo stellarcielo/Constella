@@ -11,7 +11,7 @@ import {
   parseDocument,
   type YAMLMap,
 } from "yaml";
-import { bendKey, orientBends, parseBendKey, renameBendNodes } from "./bendKeys";
+import { bendKey, orientBends, parseBendKey, renamePairNodes } from "./bendKeys";
 import { bridgeKey, parseBridgeKey } from "./bridges";
 import { ifNameKey, normalizeIfName } from "./ifname";
 import { labelKey } from "./labelLayout";
@@ -185,6 +185,7 @@ class Parser {
       layout: new Map(),
       labelLayout: new Map(),
       bends: new Map(),
+      jumps: new Set(),
       routing: "straight",
       groups: [],
       sdn: { zones: new Map(), vnets: new Map(), extra: {} },
@@ -522,6 +523,10 @@ class Parser {
         this.bendLayout(value, t);
         continue;
       }
+      if (key === "_jumps") {
+        this.jumpLayout(value, t);
+        continue;
+      }
       if (key === "_routing") {
         // 線の形(SPEC 4.3)。読めない値はまっすぐの線にして、値は YAML に残す
         const routing = enumValue(value, ROUTINGS);
@@ -609,6 +614,41 @@ class Parser {
       if (points.length !== value.items.length) continue;
       const [a, b] = nodes;
       t.bends.set(bendKey(a, b) ?? key, orientBends(points, a, b));
+    }
+  }
+
+  /**
+   * 飛び先表示にする線(layout._jumps。キーは _bends と同じく、線の両端のノードを空白でつないだもの。SPEC 4.3)。
+   * キーは名前の順にそろえる
+   */
+  private jumpLayout(node: Node | null, t: Topology): void {
+    const ctx: Ctx = { target: { kind: "document" }, path: "layout._jumps" };
+    if (node === null || isEmptyScalar(node)) return;
+    if (!isSeq(node)) {
+      this.add(
+        "error",
+        "invalid-value",
+        "layout._jumps は、線の両端のデバイスID を空白でつないだものの配列で書いてください",
+        ctx.target,
+        node,
+      );
+      return;
+    }
+    for (const item of node.items) {
+      const value = isScalar(item) ? item.value : undefined;
+      const key = typeof value === "string" ? value : undefined;
+      const nodes = key === undefined ? undefined : parseBendKey(key);
+      if (key === undefined || !nodes) {
+        this.add(
+          "error",
+          "invalid-value",
+          "layout._jumps の項目は、線の両端のデバイスID(ブリッジならホスト:ブリッジ名)を空白でつないで書いてください",
+          key === undefined ? ctx.target : { kind: "jump", key },
+          item as Node | null,
+        );
+        continue;
+      }
+      t.jumps.add(bendKey(nodes[0], nodes[1]) ?? key);
     }
   }
 
@@ -994,7 +1034,7 @@ function canonicalizeIfNames(t: Topology, catalog: ModelCatalog): void {
       }),
     );
   }
-  renameBendNodes(t, (node) => {
+  renamePairNodes(t, (node) => {
     const parsed = parseBridgeKey(node);
     if (!parsed || !t.devices.has(parsed.host)) return node;
     return bridgeKey(parsed.host, canonical(parsed.host, parsed.bridge));

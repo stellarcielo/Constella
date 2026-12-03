@@ -5,6 +5,7 @@ import {
   bundleProblem,
   endpointNodeId,
   hasBundledLink,
+  jumpKeysOf,
   labelKey,
   linkBendKey,
   type Topology,
@@ -19,6 +20,8 @@ export type MenuAction =
   | "delete"
   | "bundle"
   | "unbundle"
+  | "jump"
+  | "unjump"
   | "straighten"
   | "resetLabels"
   | "ungroup"
@@ -55,6 +58,14 @@ export function selectedBendKeys(t: Topology, links: readonly string[]): string[
     if (key !== undefined && t.bends.has(key)) keys.add(key);
   }
   return [...keys];
+}
+
+/**
+ * 選んでいる線のうち、飛び先表示を切り替える 2 台の組のキー(SPEC 7.3)。
+ * on なら飛び先表示にしていないもの、そうでなければ飛び先表示にしているもの
+ */
+export function selectedJumpKeys(t: Topology, links: readonly string[], on: boolean): string[] {
+  return jumpKeysOf(t, links).filter((key) => t.jumps.has(key) !== on);
 }
 
 /** 選んでいる線の両端のうち、手で動かしたラベルのキー(ブリッジの端にはラベルが無い) */
@@ -110,6 +121,17 @@ export function contextMenuItems(
           action: "unbundle",
           label: "束ねるのをやめる",
           enabled: hasBundledLink(t, selection.links),
+        },
+        SEPARATOR,
+        {
+          action: "jump",
+          label: "飛び先表示にする",
+          enabled: selectedJumpKeys(t, selection.links, true).length > 0,
+        },
+        {
+          action: "unjump",
+          label: "線でつなぐ",
+          enabled: selectedJumpKeys(t, selection.links, false).length > 0,
         },
         SEPARATOR,
         {

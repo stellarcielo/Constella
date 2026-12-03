@@ -7,6 +7,7 @@ import {
   isSeparator,
   type MenuEntry,
   selectedBendKeys,
+  selectedJumpKeys,
   selectedLabelKeys,
 } from "./menus";
 
@@ -64,6 +65,9 @@ describe("contextMenuItems", () => {
       "bundle(off)",
       "unbundle(off)",
       "-",
+      "jump",
+      "unjump(off)",
+      "-",
       "straighten",
       "resetLabels",
       "-",
@@ -73,11 +77,27 @@ describe("contextMenuItems", () => {
       "bundle(off)",
       "unbundle(off)",
       "-",
+      "jump",
+      "unjump(off)",
+      "-",
       "straighten(off)",
       "resetLabels(off)",
       "-",
       "delete",
     ]);
+  });
+
+  it("線: 飛び先表示にしている線は線でつなげ、していない線は飛び先表示にできる(SPEC 7.3)", () => {
+    const t = load();
+    const [l1, l2] = linkIds(t);
+    const key = selectedJumpKeys(t, [l1], true);
+    expect(key).toHaveLength(1);
+    t.jumps.add(key[0]);
+    const items = (links: string[]) =>
+      summary(contextMenuItems({ kind: "links" }, t, { devices: [], links })).slice(3, 5);
+    expect(items([l1])).toEqual(["jump(off)", "unjump"]);
+    expect(items([l1, l2])).toEqual(["jump", "unjump"]);
+    expect(selectedJumpKeys(t, [l1, l2], false)).toEqual(key);
   });
 
   it("線: 同じ 2 台の間の線を 2 本以上選べば束ねられ、束ねた線は束ねるのをやめられる", () => {

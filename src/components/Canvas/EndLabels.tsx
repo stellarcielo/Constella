@@ -9,6 +9,7 @@
 // まとめた線(まとめ表示。SPEC 7.3)の端には、IF 名を範囲で出す(Gi0/1-4)。このラベルは動かせず、
 // クリックでまとめたリンクをすべて選ぶ。まとめた線には輪を描かない。
 // 幹にまとめた線は、根元の端のラベルを出さず、幹の根元に IF 名の範囲をまとめて出す(幹と点は FanTrunks が描く)。
+// 飛び先表示の線(SPEC 7.3)は、置いたラベルの少し先までの両端と、相手の名前の札を JumpLinks に描かせる。
 // ReactFlow の子として置く(フローの座標変換と、ドラッグ中の位置を使うため)。
 
 import {
@@ -20,6 +21,7 @@ import {
 } from "@xyflow/react";
 import { type MouseEvent, type PointerEvent, useRef, useState } from "react";
 import {
+  bendKey,
   bundleKey,
   type BundleLine,
   bundleName,
@@ -34,6 +36,10 @@ import {
   ifLabel,
   ifLabelLines,
   ifRangeText,
+  jumpLayout,
+  jumpReach,
+  jumpTagLines,
+  jumpTagSize,
   type LabeledLine,
   type LabelEnd,
   type LabelOffset,
@@ -55,6 +61,7 @@ import { BundleRings } from "./BundleRings";
 import { DEVICE_NODE_WIDTH } from "./DeviceNode";
 import { type FanTrunk, FanTrunks } from "./FanTrunks";
 import { iconCenter, liveBends } from "./geometry";
+import { type JumpStub, type JumpTagItem, JumpLinks } from "./JumpLinks";
 import { Label } from "./LinkEdge";
 import { linksOfEdge, openLinksMenu, selectLinks } from "./merged";
 import type { CanvasEdge, CanvasNode } from "./nodes";
@@ -78,6 +85,22 @@ interface LabeledEdge {
   b?: EndText;
   /** まとめた線・幹の根元のラベルで、クリックで選ぶリンク */
   group?: string[];
+  /** 飛び先表示の線(SPEC 7.3)。描くのは両端と札だけ */
+  jump?: JumpInfo;
+}
+
+/** 飛び先表示の線の、描くための情報 */
+interface JumpInfo {
+  /** 線(React Flow の線)のクラス */
+  className: string;
+  /** この線が表すリンク */
+  links: string[];
+  media: Media;
+  problem?: string;
+  /** リンクのラベル(札に添える) */
+  label?: string;
+  /** まとめた線の本数(まとめていなければ 1) */
+  merged: number;
 }
 
 /** 手で動かせるラベル */
@@ -207,8 +230,19 @@ export function EndLabels() {
           ? { label: bLabel, key: keyOf(edge.target, data.bName) }
           : undefined;
       const ends = { a: edge.source, b: edge.target, aBond: data.aBond, bBond: data.bBond };
-      // まとめた線には輪を描かない(真ん中の文字に束の名前を添える)
-      const bundle = data.merge ? undefined : bundleKey(ends);
+      // 飛び先表示の線は、両端と札だけを描く(SPEC 7.3)
+      const jump: JumpInfo | undefined = data.jump
+        ? {
+            className: edge.className ?? "",
+            links: linksOfEdge(edge),
+            media: data.media,
+            problem: /problem-(\w+)/.exec(edge.className ?? "")?.[1],
+            label: data.label,
+            merged: data.merge?.links.length ?? 1,
+          }
+        : undefined;
+      // まとめた線と飛び先表示の線には輪を描かない(まとめた線は、真ん中の文字に束の名前を添える)
+      const bundle = data.merge || jump ? undefined : bundleKey(ends);
       if (bundle !== undefined) {
         bundleLines.push({
           id: edge.id,
@@ -220,7 +254,7 @@ export function EndLabels() {
       const middle = data.merge
         ? mergeBadge(data.merge.bundles.map((e) => (e ? bundleName(e, show) : undefined)))
         : data.label;
-      if (middle) {
+      if (middle && !jump) {
         obstacles.push({
           center: polylineMidpoint(fan ? fan.branch : drawn.points),
           ...estimateLabelSize(middle),
@@ -242,6 +276,7 @@ export function EndLabels() {
         a,
         b,
         group: data.merge?.links,
+        jump,
       });
     } else if (edge.type === "uplink" && edge.data && !edge.data.vnet && view.showIfLabels) {
       // ホスト(target)側に、ブリッジの members を出す。VNet の箱からの線には出さない
@@ -312,6 +347,11 @@ export function EndLabels() {
   }
 
   const ends = placeEndLabels(labeled.map(({ line }) => line));
+  const { stubs, tags } = jumpParts(labeled, ends, (id) => {
+    const node = getInternalNode(id);
+    return node && "label" in node.data ? node.data.label : id;
+  });
+  for (const tag of tags) obstacles.push({ center: tag.at, ...jumpTagSize(tag.lines) });
   labeled.forEach(({ id, link, selected, line, a, b, group }, i) => {
     obstacles.push(...lineObstacles(line, ends[i]));
     for (const [end, text] of [
@@ -378,6 +418,7 @@ export function EndLabels() {
     <>
       <BundleRings rings={bundleRings(bundleLines, obstacles)} showNames={view.showIfLabels} />
       <FanTrunks fans={fans} />
+      <JumpLinks stubs={stubs} tags={tags} />
       <EdgeLabelRenderer>
         {labels.map((item) => {
           const { id, at, label, selected, move, group } = item;
@@ -433,4 +474,79 @@ export function EndLabels() {
       </EdgeLabelRenderer>
     </>
   );
+}
+
+/**
+ * 飛び先表示の線(SPEC 7.3)の、描く両端と札。端は、置いた IF 名ラベル(ends)の少し先まで。
+ * 札には相手の名前(nameOf)と、リンクのラベルを出す。札の色は線の種類(混ざっていれば銅線)と、いちばん重い問題
+ */
+function jumpParts(
+  labeled: readonly LabeledEdge[],
+  ends: readonly { a: Point; b: Point }[],
+  nameOf: (node: string) => string,
+): { stubs: JumpStub[]; tags: JumpTagItem[] } {
+  const items = labeled.flatMap((item, i) =>
+    item.jump && item.line.points ? [{ item, jump: item.jump, points: item.line.points, i }] : [],
+  );
+  if (items.length === 0) return { stubs: [], tags: [] };
+  // 2 台の組ごとの、札に出すリンクのラベルと、まとめた本数
+  const groups = new Map<string, { labels: (string | undefined)[]; merged: number }>();
+  for (const { item, jump } of items) {
+    const key = bendKey(item.line.a.node, item.line.b.node) ?? "";
+    const group = groups.get(key) ?? { labels: [], merged: 1 };
+    group.labels.push(jump.label);
+    group.merged = Math.max(group.merged, jump.merged);
+    groups.set(key, group);
+  }
+  const tagLines = (node: string, partner: string) => {
+    const group = groups.get(bendKey(node, partner) ?? "");
+    return jumpTagLines(nameOf(partner), group?.labels ?? [], group?.merged);
+  };
+  const layout = jumpLayout(
+    items.map(({ item, points, i }) => ({
+      id: item.id,
+      a: item.line.a.node,
+      b: item.line.b.node,
+      points,
+      reach: {
+        a: jumpReach(points, item.line.a, ends[i].a),
+        b: jumpReach([...points].reverse(), item.line.b, ends[i].b),
+      },
+    })),
+    (node, partner) => jumpTagSize(tagLines(node, partner)),
+  );
+  const byId = new Map(items.map((entry) => [entry.item.id, entry]));
+  const stubs = items.map(({ item, jump, points }): JumpStub => {
+    const parts = layout.stubs.get(item.id);
+    return {
+      id: item.id,
+      className: jump.className,
+      selected: item.selected,
+      links: jump.links,
+      parts: parts ? [parts.a, parts.b] : [],
+      points,
+    };
+  });
+  const tags = layout.tags.map((tag): JumpTagItem => {
+    const members = tag.lines.flatMap((id) => byId.get(id) ?? []);
+    const medias = new Set(members.map(({ jump }) => jump.media));
+    const media = medias.size === 1 ? [...medias][0] : "copper";
+    const problems = new Set(members.map(({ jump }) => jump.problem));
+    const problem = problems.has("error")
+      ? "error"
+      : problems.has("warning")
+        ? "warning"
+        : undefined;
+    const other = layout.tags.find((t) => t.node === tag.partner && t.partner === tag.node);
+    return {
+      key: `${tag.node} ${tag.partner}`,
+      at: tag.at,
+      lines: tagLines(tag.node, tag.partner),
+      className: `media-${media}${problem ? ` problem-${problem}` : ""}`,
+      selected: members.some(({ item }) => item.selected),
+      links: members.flatMap(({ jump }) => jump.links),
+      target: other?.at ?? tag.at,
+    };
+  });
+  return { stubs, tags };
 }

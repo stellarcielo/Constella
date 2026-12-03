@@ -20,6 +20,7 @@ import {
   computeLayout,
   createEmptyTopology,
   dropRemovedBends,
+  dropRemovedJumps,
   dropRemovedLabels,
   type Endpoint,
   findGroup,
@@ -47,6 +48,7 @@ import {
   SCHEMA_COMMENT,
   serializeTopology,
   setBends,
+  setJumps,
   setLabelOffset,
   shiftBends,
   type Topology,
@@ -175,6 +177,8 @@ export interface TopologyState {
   resetBends(keys?: string[]): void;
   /** 線の形を変える(layout._routing。SPEC 4.3・7.3) */
   setRouting(routing: Routing): void;
+  /** 線を飛び先表示にする(on)・やめて線でつなぐ(layout._jumps。キーは bendKey。SPEC 4.3・7.3) */
+  setJumps(keys: string[], on: boolean): void;
   deleteDevices(ids: string[]): void;
   addLink(a: Endpoint, b: Endpoint): string;
   /** デバイスID を変える。使えない ID ならその理由を返す。選択も新しい ID に付け替える */
@@ -446,13 +450,19 @@ export function createTopologyStore(
         }
         const { topology, base, selection, savedText } = get();
         // 編集でラベルが無くなった端(消したリンクやデバイスなど)の、手で動かした位置も消す。
-        // 線が無くなった 2 台の、曲げた点も消す
+        // 線が無くなった 2 台の、曲げた点と飛び先表示も消す
         const movable = topology.labelLayout.size > 0 ? movableLabelKeys(topology) : undefined;
-        const bendable = topology.bends.size > 0 ? movableBendKeys(topology) : undefined;
+        const bendable =
+          topology.bends.size > 0 || topology.jumps.size > 0
+            ? movableBendKeys(topology)
+            : undefined;
         const next = produce(topology, (draft) => {
           recipe(draft);
           if (movable) dropRemovedLabels(draft, movable);
-          if (bendable) dropRemovedBends(draft, bendable);
+          if (bendable) {
+            dropRemovedBends(draft, bendable);
+            dropRemovedJumps(draft, bendable);
+          }
         });
         if (next === topology) return;
         record(editOptions.coalesce);
@@ -548,6 +558,12 @@ export function createTopologyStore(
         get().edit((t) => {
           t.routing = routing;
         });
+      },
+
+      setJumps(keys, on) {
+        const { jumps } = get().topology;
+        if (keys.every((key) => jumps.has(key) === on)) return;
+        get().edit((t) => setJumps(t, keys, on));
       },
 
       deleteDevices(ids) {
@@ -718,6 +734,7 @@ function targetExists(issue: Issue, t: Topology): boolean {
     case "layout":
     case "label":
     case "bend":
+    case "jump":
       return true;
     case "device":
       return t.devices.has(target.id);

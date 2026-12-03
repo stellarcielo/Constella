@@ -313,7 +313,7 @@ class Writer {
   }
 
   layout(root: YAMLMap): void {
-    const { layout, viewport, labelLayout, bends, routing } = this.after;
+    const { layout, viewport, labelLayout, bends, jumps, routing } = this.after;
     const found = root.get("layout", true) as Node | undefined;
     let map: YAMLMap;
     if (isMap(found)) map = found;
@@ -322,6 +322,7 @@ class Writer {
       !viewport &&
       labelLayout.size === 0 &&
       bends.size === 0 &&
+      jumps.size === 0 &&
       routing === "straight"
     ) {
       return;
@@ -371,6 +372,7 @@ class Writer {
     for (const [key, fields] of entries) this.setFlowEntry(map, key, fields);
     this.labelLayout(map);
     this.bendLayout(map);
+    this.jumpLayout(map);
     this.routing(map);
   }
 
@@ -435,6 +437,53 @@ class Writer {
       ]);
     }
     if (map.items.length === 0) layout.items = layout.items.filter((p) => p !== pair);
+  }
+
+  /**
+   * layout._jumps(飛び先表示にする線。SPEC 4.3)。項目が無くなれば _jumps ごと消す。
+   * 削除の判定と、デバイスID の変更に合わせたキーの書き換えは、曲げた線の点と同じ。足す項目は最後に並べる
+   */
+  private jumpLayout(layout: YAMLMap): void {
+    const { jumps } = this.after;
+    const pair = layout.items.find((p) => keyText(p.key) === "_jumps");
+    const found = pair?.value as Node | null | undefined;
+    // 読めない値は、飛び先表示を切り替えるまでそのまま残す
+    if (jumps.size === 0 && !isSeq(found)) return;
+    let seq: YAMLSeq;
+    if (isSeq(found)) seq = found;
+    else {
+      seq = new YAMLSeq();
+      seq.flow = true;
+      if (pair) pair.value = seq;
+      else layout.items.push(new Pair(this.doc.createNode("_jumps"), seq));
+    }
+    const text = (item: unknown) =>
+      isScalar(item) && typeof item.value === "string" ? item.value : undefined;
+    const after = new Set([...jumps].map(bendKeyNorm));
+    const before = new Set([...this.before.jumps].map(bendKeyNorm));
+    // 読めない項目は残す
+    seq.items = seq.items.filter((item) => {
+      const key = text(item);
+      if (key === undefined) return true;
+      const moved = this.bendKeyAfter(key);
+      return (
+        (moved !== undefined && after.has(bendKeyNorm(moved))) || !before.has(bendKeyNorm(key))
+      );
+    });
+    const byNorm = new Map([...jumps].map((key) => [bendKeyNorm(key), key]));
+    const written = new Set<string>();
+    for (const item of seq.items) {
+      const key = text(item);
+      if (key === undefined || !isScalar(item)) continue;
+      const moved = this.bendKeyAfter(key) ?? key;
+      const next = byNorm.get(bendKeyNorm(moved)) ?? moved;
+      written.add(bendKeyNorm(next));
+      if (next !== key) item.value = next;
+    }
+    for (const key of jumps) {
+      if (!written.has(bendKeyNorm(key))) seq.items.push(this.doc.createNode(key));
+    }
+    if (seq.items.length === 0) layout.items = layout.items.filter((p) => p.value !== seq);
   }
 
   /** layout._bends(曲げた線の点。SPEC 4.3)。項目が無くなれば _bends ごと消す */

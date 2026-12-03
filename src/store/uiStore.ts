@@ -105,10 +105,10 @@ export interface UiState {
   guides: Guide[];
   /**
    * 表示位置を合わせる要求。id が変わるたびにキャンバスが合わせる。
-   * viewport があればその位置に、focus があればそのデバイスが見えるように、
-   * どちらも無ければ全体が見えるようにする
+   * viewport があればその位置に、center があればその点が真ん中に来るように(拡大率は変えない)、
+   * focus があればそのデバイスが見えるように、どれも無ければ全体が見えるようにする
    */
-  viewRequest: { id: number; viewport?: Viewport; focus?: string[] };
+  viewRequest: { id: number; viewport?: Viewport; focus?: string[]; center?: Position };
   /** 問題パネルを開いているか */
   problemsOpen: boolean;
   /** YAML エディタで、この範囲までスクロールして選択する要求(id が変わるたび) */
@@ -138,7 +138,7 @@ export interface UiState {
   setGuides(guides: Guide[]): void;
   /** 表示レイヤーを選ぶ(表示オプションをまとめて設定する。フェーズ3-3) */
   setLayer(layer: ViewLayer): void;
-  requestView(request?: { viewport?: Viewport; focus?: string[] }): void;
+  requestView(request?: { viewport?: Viewport; focus?: string[]; center?: Position }): void;
   setProblemsOpen(open: boolean): void;
   jumpToYaml(range: SourceRange): void;
   openContextMenu(menu: ContextMenuState): void;

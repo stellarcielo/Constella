@@ -107,13 +107,13 @@ function routesOf(
       data && "bridge" in data
         ? { a: false, b: !data.vnet }
         : { a: !data?.aBridge, b: !data?.bBridge };
-    // まとめ表示で幹にまとめてよいのは、リンクの線だけ
+    // まとめ表示で幹にまとめてよいのは、リンクの線だけ(飛び先表示の線は入れない)
     lines.push({
       id: edge.id,
       a: edge.source,
       b: edge.target,
       labeled,
-      mergeable: edge.type === "link",
+      mergeable: edge.type === "link" && !edge.data?.jump,
     });
   }
   const routes = orthogonal

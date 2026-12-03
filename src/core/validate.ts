@@ -545,6 +545,17 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
       });
     }
   }
+  // 飛び先表示にする線(SPEC 4.3)。曲げた線の点と同じく、対応する線の無いもの
+  if (t.jumps.size > 0) {
+    const movable = movableBendKeys(t);
+    for (const key of t.jumps) {
+      if (movable.has(key)) continue;
+      add("warning", "unknown-jump", `layout._jumps の「${key}」に対応する線がありません`, {
+        kind: "jump",
+        key,
+      });
+    }
+  }
 
   // グループ(フェーズ3-1 Q6): 存在しないメンバー(SPEC 4.5 の「存在しないデバイスへの参照」)と id の重複
   const groupIds = new Set<string>();
@@ -797,6 +808,17 @@ export function locateTarget(base: YamlBase, target: IssueTarget): SourceRange |
       const bends = isMap(layout) ? layout.get("_bends", true) : undefined;
       const key = bendKeyNorm(target.key);
       return rangeOf(findPair(bends, (k) => bendKeyNorm(k) === key)?.key);
+    }
+    case "jump": {
+      const layout = doc.get("layout", true);
+      const jumps = isMap(layout) ? layout.get("_jumps", true) : undefined;
+      const key = bendKeyNorm(target.key);
+      const item = isSeq(jumps)
+        ? jumps.items.find(
+            (i) => isScalar(i) && typeof i.value === "string" && bendKeyNorm(i.value) === key,
+          )
+        : undefined;
+      return rangeOf((item as Node | undefined) ?? jumps);
     }
     case "group": {
       const seq = doc.get("groups", true);

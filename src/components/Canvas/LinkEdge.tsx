@@ -4,6 +4,7 @@
 // 中央にリンクのラベルを出し、同じ 2 台の間の複数リンクは平行にずらす。線の色と種類は media で決まる(Canvas.css)。
 // まとめ表示(SPEC 7.3)では、同じ 2 台の間の 2 本以上の線を太い 1 本にして、中央に本数(×4)を出す。
 // 幹にまとめた線は、枝だけを描く(幹と横の線は FanTrunks がまとめて描く)。
+// 飛び先表示の線は描かない(両端と札は、IF 名ラベルの位置に合わせて JumpLinks が描く)。
 // ブリッジへのリンクはブリッジの箱につなぐ。両端の IF 名(その下に IP・VLAN。フェーズ3-2)は、
 // 同じデバイスに付くほかの線のラベルと重ならないよう、EndLabels がまとめて置いて描く。
 
@@ -60,6 +61,8 @@ export type LinkEdgeData = {
   bVlan?: InterfaceInfo;
   /** まとめた線(まとめ表示。SPEC 7.3)。2 本以上の線を 1 本にして描くときだけある */
   merge?: MergedLinks;
+  /** 飛び先表示の線(SPEC 7.3)。両端と札は JumpLinks が描くので、ここでは描かない */
+  jump?: true;
 } & EdgeBends;
 
 /** まとめた線の中身(source 側・target 側の IF 名は、線ごとに links と同じ順) */
@@ -81,7 +84,7 @@ export function LinkEdge({ id, source, target, data, selected }: EdgeProps<LinkE
   const routing = useRoutes();
   const longIfNames = useUi((u) => u.view.longIfNames);
   const selecting = useUi((u) => u.mode === "select");
-  if (!s || !t || !data) return null;
+  if (!s || !t || !data || (data.jump && source !== target)) return null;
 
   let path: string;
   let center: Point;

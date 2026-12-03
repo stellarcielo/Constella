@@ -12,6 +12,7 @@ import {
   type MenuAction,
   type MenuItem,
   selectedBendKeys,
+  selectedJumpKeys,
   selectedLabelKeys,
 } from "./menus";
 import "./ContextMenu.css";
@@ -161,6 +162,12 @@ function runMenuAction(action: MenuAction, target: MenuTarget): void {
       break;
     case "unbundle":
       store.edit((t) => unbundleLinks(t, selection.links));
+      break;
+    case "jump":
+      store.setJumps(selectedJumpKeys(topology, selection.links, true), true);
+      break;
+    case "unjump":
+      store.setJumps(selectedJumpKeys(topology, selection.links, false), false);
       break;
     case "straighten":
       store.resetBends(selectedBendKeys(topology, selection.links));
