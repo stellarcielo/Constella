@@ -13,6 +13,7 @@ import {
   addDevice,
   addGroup,
   addLink,
+  addNote,
   adoptIdentity,
   allBridges,
   bridgeKey,
@@ -32,6 +33,8 @@ import {
   movableLabelKeys,
   moveDevices,
   moveJumpTag,
+  moveNotes,
+  type NoteSize,
   parseBridgeKey,
   parseTopology,
   placeMissing,
@@ -41,6 +44,7 @@ import {
   removeBridges,
   removeDevices,
   removeLinks,
+  removeNotes,
   resetBends,
   resetJumpTags,
   resetLabels,
@@ -54,6 +58,7 @@ import {
   setLabelOffset,
   shiftBends,
   type Topology,
+  updateNote,
   validateTopology,
   type YamlBase,
 } from "../core";
@@ -66,6 +71,8 @@ export interface Selection {
   links: string[];
   /** 選んでいるグループの内部の識別子(uid。SPEC 7.5)。選ぶと、メンバーの機器も devices に入れる */
   group?: string;
+  /** 選んでいるテキストの内部の識別子(uid。SPEC 7.7) */
+  notes?: string[];
 }
 
 /**
@@ -80,7 +87,9 @@ export function keepGroupSelection(
 ): Selection {
   if (current.group === undefined || next.group !== undefined) return next;
   const same =
-    sameItems(current.devices.filter(shown), next.devices) && sameItems(current.links, next.links);
+    sameItems(current.devices.filter(shown), next.devices) &&
+    sameItems(current.links, next.links) &&
+    sameItems(current.notes ?? [], next.notes ?? []);
   return same ? { ...next, group: current.group } : next;
 }
 
@@ -169,6 +178,15 @@ export interface TopologyState {
   /** ホストにブリッジを足してホストの下に置き、選ぶ。足したブリッジの箱の ID を返す(フェーズ4-2 Q1) */
   addBridge(host: string): string | undefined;
   moveDevices(positions: Iterable<[string, Position]>, options?: EditOptions): void;
+  /** 機器とテキスト(左上の位置。キーは uid)を、まとめて 1 回の編集で動かす */
+  moveItems(
+    items: { devices?: Iterable<[string, Position]>; notes?: Iterable<[string, Position]> },
+    options?: EditOptions,
+  ): void;
+  /** テキストを足す(SPEC 7.7)。足したテキストの uid を返す */
+  addNote(at: Position, text: string, size?: NoteSize): string;
+  /** テキストの文字・大きさを変える(変わらなければ編集にしない) */
+  updateNote(uid: string, patch: { text?: string; size?: NoteSize | undefined }): void;
   /** 手で動かしたラベルの位置を書く(ドロップしたときに 1 回呼ぶ。キーは labelKey。SPEC 7.3) */
   moveLabel(key: string, offset: LabelOffset): void;
   /**
@@ -523,10 +541,18 @@ export function createTopologyStore(
       },
 
       moveDevices(positions, moveOptions) {
+        get().moveItems({ devices: positions }, moveOptions);
+      },
+
+      moveItems({ devices = [], notes = [] }, moveOptions) {
         // 位置が変わっていなければ編集にしない(クリックだけで未保存にならないように)
         const { topology, autoPositions } = get();
-        const changed = changedPositions(topology.layout, positions);
-        if (changed.length === 0) return;
+        const changed = changedPositions(topology.layout, devices);
+        const movedNotes = [...notes].filter(([uid, p]) => {
+          const note = topology.notes.find((n) => n.uid === uid);
+          return note !== undefined && (note.x !== Math.round(p.x) || note.y !== Math.round(p.y));
+        });
+        if (changed.length === 0 && movedNotes.length === 0) return;
         // 両端をそろって動かした線は、曲げた点も一緒に動かす(SPEC 7.3)
         const moved = new Map<string, Position>();
         for (const [id, pos] of changed) {
@@ -536,7 +562,25 @@ export function createTopologyStore(
         get().edit((t) => {
           moveDevices(t, changed);
           shiftBends(t, moved);
+          moveNotes(t, movedNotes);
         }, moveOptions);
+      },
+
+      addNote(at, text, size) {
+        let uid = "";
+        get().edit((t) => {
+          uid = addNote(t, at, text, size);
+        });
+        return uid;
+      },
+
+      updateNote(uid, patch) {
+        const note = get().topology.notes.find((n) => n.uid === uid);
+        if (!note) return;
+        const sameText = patch.text === undefined || patch.text === note.text;
+        const sameSize = !("size" in patch) || (patch.size ?? "medium") === (note.size ?? "medium");
+        if (sameText && sameSize) return;
+        get().edit((t) => updateNote(t, uid, patch));
       },
 
       moveLabel(key, offset) {
@@ -617,8 +661,8 @@ export function createTopologyStore(
         return undefined;
       },
 
-      deleteElements({ devices = [], links = [] }) {
-        if (devices.length === 0 && links.length === 0) return;
+      deleteElements({ devices = [], links = [], notes = [] }) {
+        if (devices.length === 0 && links.length === 0 && notes.length === 0) return;
         get().edit((t) => {
           removeLinks(t, links);
           removeBridges(
@@ -626,6 +670,7 @@ export function createTopologyStore(
             devices.filter((id) => !t.devices.has(id)),
           );
           removeDevices(t, devices);
+          removeNotes(t, notes);
         });
       },
 
@@ -763,6 +808,8 @@ function targetExists(issue: Issue, t: Topology): boolean {
     case "bend":
     case "jump":
       return true;
+    case "note":
+      return target.index < t.notes.length;
     case "device":
       return t.devices.has(target.id);
     case "interface": {
@@ -798,12 +845,23 @@ function keepExisting(selection: Selection, t: Topology): Selection {
   const links = selection.links.filter((id) => t.links.some((l) => l.id === id));
   const group =
     selection.group !== undefined && findGroup(t, selection.group) ? selection.group : undefined;
-  const next: Selection = group === undefined ? { devices, links } : { devices, links, group };
+  const notes = (selection.notes ?? []).filter((uid) => t.notes.some((n) => n.uid === uid));
+  const next: Selection = {
+    devices,
+    links,
+    ...(group === undefined ? {} : { group }),
+    ...(notes.length === 0 ? {} : { notes }),
+  };
   return sameSelection(selection, next) ? selection : next;
 }
 
 function sameSelection(a: Selection, b: Selection): boolean {
-  return sameItems(a.devices, b.devices) && sameItems(a.links, b.links) && a.group === b.group;
+  return (
+    sameItems(a.devices, b.devices) &&
+    sameItems(a.links, b.links) &&
+    sameItems(a.notes ?? [], b.notes ?? []) &&
+    a.group === b.group
+  );
 }
 
 function sameItems(a: string[], b: string[]): boolean {

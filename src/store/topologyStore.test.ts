@@ -824,3 +824,46 @@ describe("keepGroupSelection", () => {
     });
   });
 });
+
+describe("テキスト(SPEC 7.7)", () => {
+  it("足す・書き換える・消す。消したテキストは選択から外す。変わらなければ編集にしない", () => {
+    const store = setup();
+    const uid = store.getState().addNote({ x: 10, y: 20 }, "メモ");
+    expect(store.getState().yamlText).toContain("  - { text: メモ, x: 10, y: 20 }\n");
+    const before = store.getState().topology;
+    store.getState().updateNote(uid, { text: "メモ", size: "medium" });
+    expect(store.getState().topology).toBe(before);
+    store.getState().updateNote(uid, { text: "説明", size: "large" });
+    expect(store.getState().topology.notes[0]).toMatchObject({ text: "説明", size: "large" });
+    store.getState().setSelection({ devices: [], links: [], notes: [uid] });
+    store.getState().deleteSelection();
+    expect(store.getState().topology.notes).toEqual([]);
+    expect(store.getState().selection.notes ?? []).toEqual([]);
+  });
+
+  it("機器とテキストをまとめて動かすと、1 回の取り消しで戻る", () => {
+    const store = setup();
+    store.getState().addDevice("generic-router-4", { x: 0, y: 0 });
+    const uid = store.getState().addNote({ x: 10, y: 20 }, "メモ");
+    store.getState().moveItems({
+      devices: [["rt1", { x: 100, y: 0 }]],
+      notes: [[uid, { x: 110, y: 20.4 }]],
+    });
+    expect(store.getState().topology.notes[0]).toMatchObject({ x: 110, y: 20 });
+    expect(store.getState().topology.layout.get("rt1")).toEqual({ x: 100, y: 0 });
+    store.getState().undo();
+    expect(store.getState().topology.notes[0]).toMatchObject({ x: 10, y: 20 });
+    expect(store.getState().topology.layout.get("rt1")).toEqual({ x: 0, y: 0 });
+    // 位置が変わらなければ編集にしない
+    const before = store.getState().topology;
+    store.getState().moveItems({ notes: [[uid, { x: 10.2, y: 19.8 }]] });
+    expect(store.getState().topology).toBe(before);
+  });
+
+  it("キャンバスから届いた選択でテキストが変わったら、グループを外す", () => {
+    const current = { devices: ["a"], links: [], group: "g" };
+    expect(
+      keepGroupSelection(current, { devices: ["a"], links: [], notes: ["n1"] }, () => true),
+    ).toEqual({ devices: ["a"], links: [], notes: ["n1"] });
+  });
+});

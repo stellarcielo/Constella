@@ -39,7 +39,8 @@ export type MenuTarget =
   | { kind: "nodes" }
   | { kind: "links" }
   | { kind: "group"; uid: string }
-  | { kind: "pane"; at: Position };
+  /** at は機器を置くときの左上(右クリックした位置がアイコンの中心になる)、point は右クリックした位置 */
+  | { kind: "pane"; at: Position; point: Position };
 
 /** 開いている右クリックのメニュー。x・y は出す位置(ウィンドウの座標) */
 export interface ContextMenuState {
@@ -103,6 +104,8 @@ export interface UiState {
   bendDrag?: BendDrag;
   /** ドラッグ中に出すガイドの線(SPEC 7.4) */
   guides: Guide[];
+  /** その場で書き換えているテキスト(SPEC 7.7)。fresh は置いたばかりのテキスト(取り消すと消す) */
+  editingNote?: { uid: string; fresh: boolean };
   /**
    * 表示位置を合わせる要求。id が変わるたびにキャンバスが合わせる。
    * viewport があればその位置に、center があればその点が真ん中に来るように(拡大率は変えない)、
@@ -136,6 +139,7 @@ export interface UiState {
   setView(view: Partial<ViewOptions>): void;
   setBendDrag(drag: BendDrag | undefined): void;
   setGuides(guides: Guide[]): void;
+  setEditingNote(editing: { uid: string; fresh: boolean } | undefined): void;
   /** 表示レイヤーを選ぶ(表示オプションをまとめて設定する。フェーズ3-3) */
   setLayer(layer: ViewLayer): void;
   requestView(request?: { viewport?: Viewport; focus?: string[]; center?: Position }): void;
@@ -227,6 +231,10 @@ export function createUiStore(storage?: ViewStorage) {
 
     setBendDrag(bendDrag) {
       set({ bendDrag });
+    },
+
+    setEditingNote(editingNote) {
+      set({ editingNote });
     },
 
     setGuides(guides) {

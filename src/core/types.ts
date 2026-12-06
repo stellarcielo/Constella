@@ -67,6 +67,10 @@ export type Routing = (typeof ROUTINGS)[number];
 export const GROUP_KINDS = ["site", "rack", "vlan", "subnet", "as", "cluster", "custom"] as const;
 export type GroupKind = (typeof GROUP_KINDS)[number];
 
+/** テキストの字の大きさ(SPEC 4.3 の notes) */
+export const NOTE_SIZES = ["small", "medium", "large"] as const;
+export type NoteSize = (typeof NOTE_SIZES)[number];
+
 export const PORT_TYPES = [
   "rj45",
   "sfp",
@@ -119,6 +123,22 @@ export interface Topology {
   groups: Group[];
   /** SDN のゾーンと VNet(SPEC 4.6) */
   sdn: Sdn;
+  /** 図に置くテキスト(SPEC 4.3 の notes・7.7) */
+  notes: Note[];
+  extra: Extra;
+}
+
+/** 図に置くテキスト(SPEC 4.3 の notes・7.7) */
+export interface Note {
+  /** メモリ上だけで使う識別子(YAML には書き出さない) */
+  uid: string;
+  /** 文字(改行で複数行) */
+  text: string;
+  /** 左上の位置 */
+  x: number;
+  y: number;
+  /** 字の大きさ(省けば medium) */
+  size?: NoteSize;
   extra: Extra;
 }
 
@@ -357,6 +377,8 @@ export type IssueTarget =
   | { kind: "jump"; key: string }
   /** field があれば、YAML ではその項目の値を指す。network があれば、networks のその名前を指す */
   | { kind: "group"; index: number; field?: string; network?: string }
+  /** テキスト(notes の何番目か)。field があれば、YAML ではその項目の値を指す */
+  | { kind: "note"; index: number; field?: string }
   /** SDN のゾーン・VNet。field があれば、YAML ではその項目の値を指す */
   | { kind: "sdn"; section: "zones" | "vnets"; id: string; field?: string };
 

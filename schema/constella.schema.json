@@ -119,9 +119,32 @@
           "additionalProperties": { "$ref": "#/definitions/sdnVnet" }
         }
       }
+    },
+    "notes": {
+      "description": "図に置くテキスト(説明の文字)。1 つごとに文字(text)と左上の位置(x・y)を書く。GUI でテキストを置く・動かす・書き換えると自動で書き込まれる",
+      "type": ["array", "null"],
+      "items": { "$ref": "#/definitions/note" }
     }
   },
   "definitions": {
+    "note": {
+      "description": "図に置くテキスト",
+      "type": "object",
+      "required": ["text"],
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "description": "文字。改行で複数行にできる(複数行は | の書き方が読みやすい)",
+          "type": ["string", "number", "boolean"]
+        },
+        "x": { "description": "左上の x 座標(書かなければ 0)", "type": "number" },
+        "y": { "description": "左上の y 座標(書かなければ 0)", "type": "number" },
+        "size": {
+          "description": "字の大きさ。書かなければ medium",
+          "enum": ["small", "medium", "large"]
+        }
+      }
+    },
     "deviceId": {
       "description": "デバイスID。英数字で始まり、英数字と . _ - だけを使える(: は使えない)",
       "type": "string",

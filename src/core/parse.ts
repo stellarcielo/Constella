@@ -29,6 +29,7 @@ import {
   type Extra,
   FORMAT_VERSION,
   GROUP_KINDS,
+  NOTE_SIZES,
   type Group,
   BOND_MODES,
   GUEST_KINDS,
@@ -39,6 +40,7 @@ import {
   type IssueTarget,
   type JumpTags,
   type Link,
+  type Note,
   LOGICAL_IF_TYPES,
   MEDIA,
   type Meta,
@@ -76,7 +78,16 @@ export interface ParseOptions {
   catalog?: ModelCatalog;
 }
 
-const TOP_LEVEL_KEYS = ["constella", "meta", "devices", "links", "layout", "groups", "sdn"];
+const TOP_LEVEL_KEYS = [
+  "constella",
+  "meta",
+  "devices",
+  "links",
+  "layout",
+  "groups",
+  "sdn",
+  "notes",
+];
 const ZONE_KEYS = ["type", "bridge", "tag", "nodes"];
 const VNET_KEYS = ["zone", "tag", "subnets"];
 const DEVICE_KEYS = ["model", "role", "label", "host", "guest", "vmid", "interfaces"];
@@ -190,6 +201,7 @@ class Parser {
       routing: "straight",
       groups: [],
       sdn: { zones: new Map(), vnets: new Map(), extra: {} },
+      notes: [],
       extra,
     };
     for (const [key, value, keyNode] of this.entries(root, doc)) {
@@ -213,6 +225,9 @@ class Parser {
           break;
         case "sdn":
           t.sdn = this.sdn(value);
+          break;
+        case "notes":
+          t.notes = this.notes(value);
           break;
         default:
           this.unknownKey(key, keyNode, doc, TOP_LEVEL_KEYS);
@@ -727,6 +742,66 @@ class Parser {
     }
     if (!keys.every((k) => result[k] !== undefined)) return bad();
     return result as Record<K, number>;
+  }
+
+  /**
+   * 図に置くテキスト(notes。SPEC 4.3)。マップの項目ごとに 1 つ(書き出しで、何番目のマップかで対応させるため、
+   * text の無い項目も空のテキストとして残す)。x・y を書かなければ 0
+   */
+  private notes(node: Node | null): Note[] {
+    const notes: Note[] = [];
+    if (node === null || isEmptyScalar(node)) return notes;
+    if (!isSeq(node)) {
+      this.add("error", "invalid-type", "notes は配列で書いてください", { kind: "document" }, node);
+      return notes;
+    }
+    node.items.forEach((item, index) => {
+      const ctx: Ctx = { target: { kind: "note", index }, path: `notes[${index}]` };
+      if (!isMap(item)) {
+        this.add(
+          "error",
+          "invalid-type",
+          "テキストはマップで書いてください",
+          ctx.target,
+          item as Node,
+        );
+        return;
+      }
+      const note: Note = { uid: createUid(), text: "", x: 0, y: 0, extra: {} };
+      for (const [key, value, keyNode] of this.entries(item, ctx)) {
+        switch (key) {
+          case "text":
+            this.setText(note, key, value, ctx);
+            break;
+          case "x":
+          case "y":
+            if (
+              isScalar(value) &&
+              typeof value.value === "number" &&
+              Number.isFinite(value.value)
+            ) {
+              note[key] = value.value;
+            } else {
+              this.invalid(note.extra, key, value, ctx, "数値");
+            }
+            break;
+          case "size": {
+            const size = enumValue(value, NOTE_SIZES);
+            if (size) note.size = size;
+            else this.invalid(note.extra, key, value, ctx, NOTE_SIZES.join(" / "));
+            break;
+          }
+          default:
+            this.unknownKey(key, keyNode, ctx, ["text", "x", "y", "size"]);
+            note.extra[key] = toJS(value);
+        }
+      }
+      if (!item.has("text")) {
+        this.add("error", "missing-field", "テキストに text がありません", ctx.target, item);
+      }
+      notes.push(note);
+    });
+    return notes;
   }
 
   private groups(node: Node | null): Group[] {

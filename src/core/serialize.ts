@@ -31,6 +31,7 @@ import type {
   Link,
   Meta,
   ModelCatalog,
+  Note,
   SdnVnet,
   SdnZone,
   Topology,
@@ -63,6 +64,7 @@ export function serializeTopology(topology: Topology, base?: YamlBase): Serializ
   w.layout(root);
   w.groups(root, topology.groups);
   w.sdn(root);
+  w.notes(root, topology.notes);
 
   return {
     text: doc.toString(STRINGIFY_OPTIONS),
@@ -629,6 +631,49 @@ class Writer {
   }
 
   /**
+   * テキスト(notes。SPEC 4.3)。グループと同じく、何番目のマップかで書き出す前のテキストと対応させ、
+   * 消したテキストの項目だけを取り除く。1 行のテキストは 1 行のマップで、複数行のテキストは
+   * ブロックのマップで書く(1 行のマップのまま複数行にしたら、ブロックに直す)
+   */
+  notes(root: YAMLMap, notes: Note[]): void {
+    const found = root.get("notes", true) as Node | undefined;
+    let seq: YAMLSeq;
+    if (isSeq(found)) seq = found;
+    else if (notes.length === 0) return;
+    else seq = this.setSection(root, "notes", new YAMLSeq());
+    const maps = seq.items.filter((i) => isMap(i));
+    const nodeOf = new Map(
+      this.before.notes.flatMap((n, i) => (maps[i] ? [[n.uid, maps[i]] as const] : [])),
+    );
+    const kept = new Set<unknown>();
+    const added: YAMLMap[] = [];
+    for (const note of notes) {
+      const node = nodeOf.get(note.uid);
+      if (node && !kept.has(node)) {
+        kept.add(node);
+        this.syncFields(node, noteFields(note), note.extra);
+        // 複数行にしたらブロック(| の書き方)に直し、1 行に戻したら書き方を自動にする
+        const textNode = node.get("text", true);
+        const multiline = note.text.includes("\n");
+        if (multiline) node.flow = false;
+        if (isScalar(textNode)) {
+          const block =
+            textNode.type === Scalar.BLOCK_LITERAL || textNode.type === Scalar.BLOCK_FOLDED;
+          if (multiline) textNode.type = Scalar.BLOCK_LITERAL;
+          else if (block) textNode.type = undefined;
+        }
+      } else {
+        const map = this.newMap(noteFields(note), note.extra);
+        map.flow = !note.text.includes("\n");
+        added.push(map);
+      }
+    }
+    seq.items = [...seq.items.filter((i) => !isMap(i) || kept.has(i)), ...added];
+    // GUI でテキストをすべて消したら、notes ごと消す
+    if (seq.items.length === 0 && this.before.notes.length > 0) root.delete("notes");
+  }
+
+  /**
    * SDN(SPEC 4.6)。GUI で変わるのはゾーンの nodes(デバイスID の変更・削除)くらいなので、
    * ゾーン・VNet ごとに項目を書き込み、ほかの書き方やコメントはそのまま残す
    */
@@ -832,6 +877,16 @@ function groupFields(group: Group): Fields {
     ["label", group.label],
     ["members", group.members],
     ["networks", group.networks],
+  ];
+}
+
+function noteFields(note: Note): Fields {
+  return [
+    // text の無い(読めなかった)項目に、空の text を足さない
+    ["text", note.text === "" ? undefined : note.text],
+    ["x", note.x],
+    ["y", note.y],
+    ["size", note.size],
   ];
 }
 

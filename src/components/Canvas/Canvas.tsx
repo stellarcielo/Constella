@@ -5,6 +5,8 @@
 // 右クリックでは、右クリックのメニューを出す(SPEC 7.6)。
 // まとめ表示(SPEC 7.3)では、同じ 2 台の間の 2 本以上の線を 1 本の線(まとめた線)にする。選択はリンクの ID で持ち、
 // まとめた線は、まとめたリンクのどれかを選んでいれば選んでいる印を付ける。
+// テキスト(SPEC 7.7)もノードとして置く(ID は noteNodeId)。機器と一緒に選んで動かせ、グリッドを使うときは左上を
+// 方眼に合わせる(ほかの機器とはそろえない)。パレットや右クリックのメニューから置くと、すぐ書き換えを始める。
 
 import {
   applyEdgeChanges,
@@ -81,7 +83,7 @@ import {
 } from "../../store";
 import { ContextMenu } from "../ContextMenu/ContextMenu";
 import { openContextMenu } from "../ContextMenu/open";
-import { MODEL_DRAG_TYPE } from "../dnd";
+import { MODEL_DRAG_TYPE, NOTE_DRAG_TYPE } from "../dnd";
 import { isTyping, releaseInputFocus } from "../shortcuts";
 import { BendHandles } from "./BendHandles";
 import { BridgeNode, type BridgeNodeType } from "./BridgeNode";
@@ -92,12 +94,14 @@ import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH, DeviceNode, type DeviceNodeType } f
 import { iconCenter } from "./geometry";
 import { LinkEdge, type LinkEdgeType } from "./LinkEdge";
 import { linksOfEdge, mergedEdgeId } from "./merged";
-import type { CanvasEdge, CanvasNode } from "./nodes";
+import { type CanvasEdge, type CanvasNode, noteNodeId, noteUidOf } from "./nodes";
+import { NoteNode, type NoteNodeType } from "./NoteNode";
+import { GRID, placeNote } from "./placeNote";
 import { SnapGuides } from "./SnapGuides";
 import { UplinkEdge, type UplinkEdgeType } from "./UplinkEdge";
 import "./Canvas.css";
 
-const nodeTypes: NodeTypes = { device: DeviceNode, bridge: BridgeNode };
+const nodeTypes: NodeTypes = { device: DeviceNode, bridge: BridgeNode, note: NoteNode };
 const edgeTypes: EdgeTypes = { link: LinkEdge, uplink: UplinkEdge };
 // 描画のたびに新しい配列を渡すと React Flow が更新を繰り返すので定数にする
 const DELETE_KEYS = ["Backspace", "Delete"];
@@ -106,8 +110,6 @@ const PAN_BUTTONS = [1, 2];
 /** 右クリックのメニューを、それぞれの右クリックで出す物(何も無い所の control + クリックと分けるため) */
 const MENU_OWNERS =
   ".react-flow__node, .react-flow__edge, .react-flow__nodesselection, .react-flow__controls, .group-label, .link-if-label";
-/** 背景の点の間隔。グリッドを使うときは、アイコンの中心をこの方眼に合わせる(SPEC 7.4) */
-const GRID = 20;
 /** ほかの機器とそろえる距離(画面の px) */
 const SNAP = 8;
 /**
@@ -128,9 +130,20 @@ function selectedLinksOf(edges: readonly Edge[]): string[] {
     return kept.length > 0 ? kept : ids;
   });
 }
+/** 選んだノードを、機器(ブリッジの箱も)とテキスト(uid)に分ける */
+function splitNodes(nodes: readonly Node[]): { devices: string[]; notes: string[] } {
+  const devices: string[] = [];
+  const notes: string[] = [];
+  for (const { id } of nodes) {
+    const uid = noteUidOf(id);
+    if (uid === undefined) devices.push(id);
+    else notes.push(uid);
+  }
+  return { devices, notes };
+}
 const onDelete = ({ nodes, edges }: OnSelectionChangeParams) =>
   topologyStore.getState().deleteElements({
-    devices: nodes.map((n) => n.id),
+    ...splitNodes(nodes),
     links: selectedLinksOf(edges),
   });
 /** まとめた線をクリック(⇧・⌘ なし)したら、まとめたリンクをすべて選ぶ(1 本だけ選んでいたときも) */
@@ -141,6 +154,7 @@ const onEdgeClick: EdgeMouseHandler<CanvasEdge> = (e, edge) => {
 };
 /** 接続モードでブリッジの箱をクリックしたら、ポートを選ばずにそのブリッジを端にする(フェーズ4-2) */
 const onNodeClick: NodeMouseHandler<CanvasNode> = (_e, node) => {
+  if (node.type === "note") return;
   if (node.type !== "bridge") {
     uiStore.getState().clickDevice(node.id);
     return;
@@ -152,7 +166,17 @@ const onNodeClick: NodeMouseHandler<CanvasNode> = (_e, node) => {
 /** 機器・ブリッジの箱の右クリック(SPEC 7.6)。選んでいなければ、それだけを選ぶ */
 const onNodeContextMenu: NodeMouseHandler<CanvasNode> = (e, node) => {
   e.preventDefault();
-  const { devices } = topologyStore.getState().selection;
+  const { devices, notes = [] } = topologyStore.getState().selection;
+  const uid = noteUidOf(node.id);
+  if (uid !== undefined) {
+    // テキスト(SPEC 7.7)
+    openContextMenu(
+      e,
+      { kind: "nodes" },
+      notes.includes(uid) ? undefined : { devices: [], links: [], notes: [uid] },
+    );
+    return;
+  }
   openContextMenu(
     e,
     { kind: "nodes" },
@@ -257,14 +281,24 @@ function CanvasInner() {
       if (!dir || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target)) return;
       if (e.target instanceof Element && e.target.closest("[aria-modal]")) return;
       if (uiStore.getState().mode !== "select") return;
-      const selected = new Set(topologyStore.getState().selection.devices);
+      const { selection } = topologyStore.getState();
+      const selected = new Set([...selection.devices, ...(selection.notes ?? []).map(noteNodeId)]);
       if (selected.size === 0) return;
       e.preventDefault();
       const step = ARROW_STEP * (e.shiftKey ? 4 : 1);
-      topologyStore.getState().moveDevices(
-        getNodes()
-          .filter((n) => selected.has(n.id))
-          .map((n) => [n.id, { x: n.position.x + dir.x * step, y: n.position.y + dir.y * step }]),
+      const moved = getNodes().filter((n) => selected.has(n.id));
+      const to = (n: Node): Position => ({
+        x: n.position.x + dir.x * step,
+        y: n.position.y + dir.y * step,
+      });
+      topologyStore.getState().moveItems(
+        {
+          devices: moved.flatMap((n) => (noteUidOf(n.id) === undefined ? [[n.id, to(n)]] : [])),
+          notes: moved.flatMap((n) => {
+            const uid = noteUidOf(n.id);
+            return uid === undefined ? [] : [[uid, to(n)]];
+          }),
+        },
         // 同じ機器を続けて動かしたら、取り消しは 1 回で戻るようにまとめる
         { coalesce: `arrow:${[...selected].sort().join(",")}` },
       );
@@ -313,9 +347,14 @@ function CanvasInner() {
     ({ nodes, edges }: OnSelectionChangeParams) => {
       // 選んでいる機器が変わらなければ、選んでいるグループもそのまま(SPEC 7.5)
       const shown = new Set(getNodes().map((n) => n.id));
+      const { devices, notes } = splitNodes(nodes);
       const next = keepGroupSelection(
         topologyStore.getState().selection,
-        { devices: nodes.map((n) => n.id), links: selectedLinksOf(edges) },
+        {
+          devices,
+          links: selectedLinksOf(edges),
+          ...(notes.length > 0 ? { notes } : {}),
+        },
         (id) => shown.has(id),
       );
       setCanvasSelection(next);
@@ -332,7 +371,7 @@ function CanvasInner() {
     setNodes(
       withSelection(
         derived.nodes.map((n) => ({ ...n, measured: measured.get(n.id) })),
-        selection.devices,
+        selectedNodeIds(selection),
       ),
     );
     setEdges(withEdgeSelection(derived.edges, selection.links));
@@ -340,7 +379,7 @@ function CanvasInner() {
     // 選択だけが変わったとき(インスペクタ・貼り付け・⌘A など)は、選択の印だけを合わせる
     setPrevSelection(selection);
     if (selection !== canvasSelection) {
-      setNodes((ns) => withSelection(ns, selection.devices));
+      setNodes((ns) => withSelection(ns, selectedNodeIds(selection)));
       setEdges((es) => withEdgeSelection(es, selection.links));
     }
   }
@@ -381,16 +420,24 @@ function CanvasInner() {
       const node = getInternalNode(primary.id);
       let offset = { x: 0, y: 0 };
       let guides: Guide[] = [];
-      if (node && primary.position && !altDown.current) {
+      const grid = uiStore.getState().view.snapToGrid ? GRID : undefined;
+      if (node?.type === "note") {
+        // テキストは、グリッドを使うときだけ左上を方眼に合わせる(ほかの機器とはそろえない)
+        if (primary.position && grid && !altDown.current) {
+          const { x, y } = primary.position;
+          offset = { x: Math.round(x / grid) * grid - x, y: Math.round(y / grid) * grid - y };
+        }
+      } else if (node && primary.position && !altDown.current) {
         const center = iconCenter(node);
         const { x, y } = node.internals.positionAbsolute;
         const at = { x: primary.position.x + center.x - x, y: primary.position.y + center.y - y };
         const ids = new Set(moving.map((c) => c.id));
+        // テキストには、そろえない
         const targets = getNodes().flatMap((n) => {
-          const other = n.hidden || ids.has(n.id) ? undefined : getInternalNode(n.id);
+          const skip = n.hidden || ids.has(n.id) || n.type === "note";
+          const other = skip ? undefined : getInternalNode(n.id);
           return other ? [iconCenter(other)] : [];
         });
-        const grid = uiStore.getState().view.snapToGrid ? GRID : undefined;
         const snapped = snapPoint(at, targets, SNAP / getZoom(), grid, SPACING);
         offset = { x: snapped.point.x - at.x, y: snapped.point.y - at.y };
         guides = snapped.guides;
@@ -411,14 +458,20 @@ function CanvasInner() {
     (changes: NodeChange<CanvasNode>[]) => {
       const snapped = snapDrag(changes);
       setNodes((ns) => applyNodeChanges(snapped, ns));
-      // ドラッグを終えたときは dragging: false の位置の変化が届く(吸い付かせた位置で、1 回だけ保存する)
-      const moved: [string, Position][] = [];
+      // ドラッグを終えたときは dragging: false の位置の変化が届く(吸い付かせた位置で、1 回だけ保存する)。
+      // 機器とテキストは、まとめて 1 回の編集にする
+      const devices: [string, Position][] = [];
+      const notes: [string, Position][] = [];
       for (const change of snapped) {
         if (change.type === "position" && change.dragging === false && change.position) {
-          moved.push([change.id, change.position]);
+          const uid = noteUidOf(change.id);
+          if (uid === undefined) devices.push([change.id, change.position]);
+          else notes.push([uid, change.position]);
         }
       }
-      if (moved.length > 0) topologyStore.getState().moveDevices(moved);
+      if (devices.length > 0 || notes.length > 0) {
+        topologyStore.getState().moveItems({ devices, notes });
+      }
     },
     [snapDrag],
   );
@@ -427,13 +480,19 @@ function CanvasInner() {
   }, []);
 
   const onDragOver = useCallback((e: DragEvent) => {
-    if (!e.dataTransfer.types.includes(MODEL_DRAG_TYPE)) return;
+    const types = e.dataTransfer.types;
+    if (!types.includes(MODEL_DRAG_TYPE) && !types.includes(NOTE_DRAG_TYPE)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
   }, []);
 
   const onDrop = useCallback(
     (e: DragEvent) => {
+      if (e.dataTransfer.types.includes(NOTE_DRAG_TYPE)) {
+        e.preventDefault();
+        placeNote(screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+        return;
+      }
       const modelId = e.dataTransfer.getData(MODEL_DRAG_TYPE);
       if (!modelId) return;
       e.preventDefault();
@@ -471,6 +530,7 @@ function CanvasInner() {
       openContextMenu(e, {
         kind: "pane",
         at: { x: p.x - DEVICE_NODE_WIDTH / 2, y: p.y - DEVICE_ICON_BOX / 2 },
+        point: p,
       });
     },
     [screenToFlowPosition],
@@ -500,6 +560,11 @@ function CanvasInner() {
       onPointerDownCapture={(e) => {
         if (e.target instanceof Node && e.currentTarget.contains(e.target)) {
           releaseInputFocus(e.currentTarget);
+          // テキストを書き換えている欄の外を押したら、書き換えを確定する(SPEC 7.7)
+          const active = document.activeElement;
+          if (active instanceof HTMLElement && active.matches(".note-editor")) {
+            if (!active.contains(e.target)) active.blur();
+          }
         }
       }}
     >
@@ -638,7 +703,14 @@ function buildNodes(
       },
     };
   });
-  return [...devices, ...bridges];
+  // テキスト(SPEC 7.7)。機器より先に並べて、機器の下に描く
+  const notes = t.notes.map((note): NoteNodeType => ({
+    id: noteNodeId(note.uid),
+    type: "note",
+    position: { x: note.x, y: note.y },
+    data: { uid: note.uid, text: note.text, size: note.size ?? "medium" },
+  }));
+  return [...notes, ...devices, ...bridges];
 }
 
 function buildEdges(
@@ -832,6 +904,11 @@ function withEdgeSelection(edges: CanvasEdge[], links: string[]): CanvasEdge[] {
 }
 
 /** 選択の印を ids に合わせる。変わらない要素や、何も変わらない配列はそのまま返す */
+/** 選んでいるノードの ID(機器・ブリッジの箱と、テキスト) */
+function selectedNodeIds(selection: Selection): string[] {
+  return [...selection.devices, ...(selection.notes ?? []).map(noteNodeId)];
+}
+
 function withSelection<T extends { id: string; selected?: boolean }>(
   items: T[],
   ids: string[],

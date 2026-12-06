@@ -7,7 +7,7 @@ import { type DeviceModel, emptyModelForm, parseIconRef } from "../../core";
 import { ModelIcon } from "../../icons/ModelIcon";
 import { useIcons, useTopology, useUserModels } from "../../store";
 import { askDialog } from "../Dialog/dialogs";
-import { MODEL_DRAG_TYPE } from "../dnd";
+import { MODEL_DRAG_TYPE, NOTE_DRAG_TYPE } from "../dnd";
 import { modelSections } from "../modelSections";
 import { openModelEditor } from "../ModelEditor/editorStore";
 import { duplicateModel, editModel } from "../ModelManager/actions";
@@ -96,6 +96,29 @@ export function Palette() {
         </button>
       </div>
       <div className="palette-list">
+        {/* テキスト(SPEC 7.7)。ドラッグでキャンバスに置く。モデルを探している間は出さない */}
+        {query.trim() === "" && (
+          <section>
+            <h3 className="palette-group">書き込み</h3>
+            <div
+              className="palette-item"
+              draggable
+              title="ドラッグでキャンバスに置く(何も無い所の右クリックからも置けます)"
+              onDragStart={(e) => {
+                e.dataTransfer.setData(NOTE_DRAG_TYPE, "note");
+                e.dataTransfer.effectAllowed = "copy";
+              }}
+            >
+              <span className="palette-note-icon" aria-hidden>
+                T
+              </span>
+              <span className="palette-item-text">
+                <span className="palette-item-name">テキスト</span>
+                <span className="palette-item-vendor">説明の文字を置く</span>
+              </span>
+            </div>
+          </section>
+        )}
         {groups.map(({ key, label, models }) => (
           <section key={key}>
             <h3 className="palette-group">{label}</h3>

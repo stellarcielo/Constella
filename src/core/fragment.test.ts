@@ -94,7 +94,7 @@ describe("pasteFragment", () => {
       "constella: 1\ndevices:\n  a: { model: generic-router-4 }\nlinks:\n  - a: a:Gi0/0\n    b: rt1:Gi0/3\n",
     );
     const pasted = pasteFragment(t, fragment, testCatalog, { x: 0, y: 0 });
-    expect(pasted).toEqual({ devices: ["rt2"], links: [] });
+    expect(pasted).toEqual({ devices: ["rt2"], links: [], notes: [] });
   });
 
   it("座標の無いデバイスは座標を付けない(自動で並べる)", () => {

@@ -23,9 +23,14 @@ import type { ModelCatalog, Position, Topology } from "./types";
  * 選んだデバイスと、その間で完結するリンク(両端とも選んだデバイスにある)と座標を取り出す。
  * ホストのブリッジの位置、そのリンクの曲げた点・飛び先表示と手で動かしたラベルの位置も一緒に取り出す。
  * 選んだデバイスの入っているグループは、図にあるメンバーをすべて書いて取り出す
- * (貼り付けるとき、メンバーを全部複製したかどうかで扱いを変えるため。SPEC 7.4)
+ * (貼り付けるとき、メンバーを全部複製したかどうかで扱いを変えるため。SPEC 7.4)。
+ * 選んだテキスト(noteUids。SPEC 7.7)も取り出す
  */
-export function extractFragment(t: Topology, deviceIds: Iterable<string>): Topology {
+export function extractFragment(
+  t: Topology,
+  deviceIds: Iterable<string>,
+  noteUids: Iterable<string> = [],
+): Topology {
   const ids = new Set(deviceIds);
   const fragment = createEmptyTopology();
   for (const [id, device] of t.devices) {
@@ -63,12 +68,17 @@ export function extractFragment(t: Topology, deviceIds: Iterable<string>): Topol
       members: group.members.filter((m) => t.devices.has(m)),
     });
   }
+  const notes = new Set(noteUids);
+  fragment.notes = t.notes.filter((n) => notes.has(n.uid)).map((n) => structuredClone(n));
   return fragment;
 }
 
-/** 断片のデバイスの座標を囲む四角の真ん中。座標のあるデバイスが無ければ undefined */
+/** 断片のデバイス(とテキスト)の座標を囲む四角の真ん中。座標のあるものが無ければ undefined */
 export function fragmentCenter(fragment: Topology): Position | undefined {
-  const points = [...fragment.devices.keys()].flatMap((id) => fragment.layout.get(id) ?? []);
+  const points = [
+    ...[...fragment.devices.keys()].flatMap((id) => fragment.layout.get(id) ?? []),
+    ...fragment.notes.map(({ x, y }) => ({ x, y })),
+  ];
   if (points.length === 0) return undefined;
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
@@ -84,7 +94,7 @@ export function fragmentToText(fragment: Topology): string {
 }
 
 /**
- * クリップボードの文字列を断片として読む。デバイスが 1 台も無い、または読めなければ undefined。
+ * クリップボードの文字列を断片として読む。デバイスもテキストも無い、または読めなければ undefined。
  * 外で書いた断片のために、`constella: 1` の行が無くても受け付ける。
  */
 export function parseFragment(text: string, catalog: ModelCatalog): Topology | undefined {
@@ -92,7 +102,9 @@ export function parseFragment(text: string, catalog: ModelCatalog): Topology | u
   if (!result.ok && result.issues.every((i) => i.code === "missing-version")) {
     result = parseTopology(`constella: 1\n${text}`, { catalog });
   }
-  return result.ok && result.topology.devices.size > 0 ? result.topology : undefined;
+  return result.ok && (result.topology.devices.size > 0 || result.topology.notes.length > 0)
+    ? result.topology
+    : undefined;
 }
 
 /**
@@ -101,14 +113,15 @@ export function parseFragment(text: string, catalog: ModelCatalog): Topology | u
  * ゲストの host は、ホストも一緒に貼り付けたならその新しい ID にし、図に無いホストなら外す。
  * 曲げた点(offset だけずらす)とラベルの位置は、新しい ID に付け替える。
  * グループは、メンバーの一部なら同じ ID のグループに入れ(無ければ作る)、全部なら新しいグループとして複製する。
- * 貼り付けたデバイスとリンクの ID を返す。
+ * テキストは offset だけずらして足す。
+ * 貼り付けたデバイスとリンクの ID と、テキストの uid を返す。
  */
 export function pasteFragment(
   t: Topology,
   fragment: Topology,
   catalog: ModelCatalog,
   offset: Position,
-): { devices: string[]; links: string[] } {
+): { devices: string[]; links: string[]; notes: string[] } {
   const ids = new Map<string, string>();
   const existing = new Set(t.devices.keys());
   for (const device of fragment.devices.values()) {
@@ -205,5 +218,15 @@ export function pasteFragment(
       });
     }
   }
-  return { devices: [...ids.values()], links };
+  const notes = fragment.notes.map((note) => {
+    const uid = createUid();
+    t.notes.push({
+      ...structuredClone(note),
+      uid,
+      x: Math.round(note.x + offset.x),
+      y: Math.round(note.y + offset.y),
+    });
+    return uid;
+  });
+  return { devices: [...ids.values()], links, notes };
 }

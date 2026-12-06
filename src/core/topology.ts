@@ -16,6 +16,7 @@ export function createEmptyTopology(): Topology {
     routing: "straight",
     groups: [],
     sdn: { zones: new Map(), vnets: new Map(), extra: {} },
+    notes: [],
     extra: {},
   };
 }

@@ -14,6 +14,7 @@ import {
   type Topology,
 } from "../../core";
 import type { Selection } from "../../store";
+import { noteNodeId } from "../Canvas/nodes";
 
 /** 問題の対象を短い文字で表す。IF 名は show で表示用にする(長い名前の設定に合わせる) */
 export function describeTarget(
@@ -42,6 +43,8 @@ export function describeTarget(
       return `layout._jumps の ${target.key}`;
     case "group":
       return `groups の ${target.index + 1} 番目`;
+    case "note":
+      return `notes の ${target.index + 1} 番目`;
     case "sdn":
       return `sdn の ${target.section}.${target.id}`;
   }
@@ -104,6 +107,15 @@ export function issueFocus(
       const group = t.groups[target.index];
       const members = [...new Set(group.members)].filter((id) => t.devices.has(id));
       return { selection: { devices: members, links: [], group: group.uid }, devices: members };
+    }
+    case "note": {
+      // テキストの問題では、そのテキストを選ぶ(表示を合わせる先は、テキストのノード)
+      const note = t.notes[target.index];
+      if (!note) return undefined;
+      return {
+        selection: { devices: [], links: [], notes: [note.uid] },
+        devices: [noteNodeId(note.uid)],
+      };
     }
     case "sdn": {
       if (target.section !== "vnets") return undefined;

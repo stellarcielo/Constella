@@ -16,6 +16,7 @@ import {
   selectedLabelKeys,
   selectedMovedJumpKeys,
 } from "./menus";
+import { placeNote } from "../Canvas/placeNote";
 import "./ContextMenu.css";
 
 /** 画面の端から離す量 */
@@ -181,6 +182,9 @@ function runMenuAction(action: MenuAction, target: MenuTarget): void {
       break;
     case "paste":
       void editCommands.paste(target.kind === "pane" ? target.at : undefined);
+      break;
+    case "addNote":
+      if (target.kind === "pane") placeNote(target.point);
       break;
     case "selectAll":
       editCommands.selectAll();

@@ -141,20 +141,34 @@ links:
   });
 
   it("何も無い所: 動かしたラベルが無ければ、すべて戻すは薄くする", () => {
-    const pane = { kind: "pane", at: { x: 0, y: 0 } } as const;
+    const pane = { kind: "pane", at: { x: 0, y: 0 }, point: { x: 0, y: 0 } } as const;
     const none = { devices: [], links: [] };
     expect(summary(contextMenuItems(pane, load(), none))).toEqual([
       "paste",
+      "addNote",
       "selectAll",
       "-",
       "autoArrange",
       "resetAllLabels",
     ]);
     const empty = load("constella: 1\n");
-    expect(summary(contextMenuItems(pane, empty, none)).slice(3)).toEqual([
+    expect(summary(contextMenuItems(pane, empty, none)).slice(4)).toEqual([
       "autoArrange(off)",
       "resetAllLabels(off)",
     ]);
+  });
+
+  it("テキスト(SPEC 7.7)だけなら、コピー・カット・削除。機器と一緒なら、機器のメニュー", () => {
+    const t = load();
+    const notes = { devices: [], links: [], notes: ["n1"] };
+    expect(summary(contextMenuItems({ kind: "nodes" }, t, notes))).toEqual([
+      "copy",
+      "cut",
+      "-",
+      "delete",
+    ]);
+    const both = { devices: ["rt1"], links: [], notes: ["n1"] };
+    expect(summary(contextMenuItems({ kind: "nodes" }, t, both))[0]).toBe("connect");
   });
 });
 

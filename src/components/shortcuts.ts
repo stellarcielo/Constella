@@ -30,9 +30,10 @@ function runEditKey(e: KeyboardEvent, action: EditAction): void {
     if (action !== "copy") e.preventDefault();
     return;
   }
-  // 機器を選んでいなければ、ページの文字のコピーなど標準の動作に任せる
-  const noDevices = topologyStore.getState().selection.devices.length === 0;
-  if ((action === "copy" || action === "cut") && noDevices) return;
+  // 機器もテキストも選んでいなければ、ページの文字のコピーなど標準の動作に任せる
+  const { selection } = topologyStore.getState();
+  const nothing = selection.devices.length === 0 && (selection.notes ?? []).length === 0;
+  if ((action === "copy" || action === "cut") && nothing) return;
   e.preventDefault();
   void editCommands[action]();
 }

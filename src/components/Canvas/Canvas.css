@@ -157,6 +157,46 @@
   pointer-events: none;
 }
 
+/*
+ * テキスト(SPEC 7.7)。字の大きさは要素に直接書く。行の高さと余白は core/notes.ts の
+ * NOTE_LINE_HEIGHT・NOTE_PADDING と合わせる(SVG の書き出しと同じ大きさにする)
+ */
+.note-node {
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: var(--label-bg);
+  color: var(--text);
+  line-height: 1.35;
+  white-space: pre;
+}
+
+.note-node.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.note-node.empty {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* その場で書き換える欄。枠の分だけ余白を減らして、文字の位置を動かさない */
+.note-editor {
+  display: block;
+  margin: 0;
+  padding: 2px 5px;
+  overflow: hidden;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  outline: none;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  line-height: 1.35;
+  white-space: pre;
+  resize: none;
+}
+
 /* リンクの線。色と種類は media で決まる(SPEC 7.3) */
 .react-flow__edge-path {
   stroke: var(--media-copper);

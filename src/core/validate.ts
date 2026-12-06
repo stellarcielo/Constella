@@ -832,6 +832,14 @@ export function locateTarget(base: YamlBase, target: IssueTarget): SourceRange |
         target.field !== undefined && isMap(item) ? item.get(target.field, true) : undefined;
       return rangeOf(field ?? item);
     }
+    case "note": {
+      const seq = doc.get("notes", true);
+      const item = isSeq(seq) ? (seq.items[target.index] as Node | undefined) : undefined;
+      // 項目の指定があれば、その値の位置(無ければテキスト全体)
+      const field =
+        target.field !== undefined && isMap(item) ? item.get(target.field, true) : undefined;
+      return rangeOf(field ?? item);
+    }
     case "sdn": {
       const sdn = doc.get("sdn", true);
       const section = isMap(sdn) ? sdn.get(target.section, true) : undefined;

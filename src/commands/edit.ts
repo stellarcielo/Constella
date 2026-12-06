@@ -32,7 +32,7 @@ export interface EditCommandDeps {
 export interface EditCommands {
   undo(): void;
   redo(): void;
-  /** 選択したデバイスをコピーする。何も選んでいなければ false */
+  /** 選択したデバイス(とテキスト)をコピーする。何も選んでいなければ false */
   copy(): Promise<boolean>;
   cut(): Promise<boolean>;
   /**
@@ -54,9 +54,10 @@ export function createEditCommands(deps: EditCommandDeps): EditCommands {
 
   async function copy(): Promise<boolean> {
     const { topology, selection } = store.getState();
-    if (selection.devices.length === 0) return false;
+    const notes = selection.notes ?? [];
+    if (selection.devices.length === 0 && notes.length === 0) return false;
     await clipboard.writeClipboardText(
-      fragmentToText(extractFragment(topology, selection.devices)),
+      fragmentToText(extractFragment(topology, selection.devices, notes)),
     );
     lastPaste = undefined;
     return true;
@@ -100,7 +101,7 @@ export function createEditCommands(deps: EditCommandDeps): EditCommands {
         lastPaste = { text, count };
         offset = { x: PASTE_OFFSET * count, y: PASTE_OFFSET * count };
       }
-      let pasted: { devices: string[]; links: string[] } | undefined;
+      let pasted: { devices: string[]; links: string[]; notes: string[] } | undefined;
       store.getState().edit((t) => {
         pasted = pasteFragment(t, fragment, catalog, offset);
       });
@@ -113,6 +114,7 @@ export function createEditCommands(deps: EditCommandDeps): EditCommands {
       store.getState().setSelection({
         devices: [...topology.devices.keys(), ...allBridges(topology).map((b) => b.key)],
         links: topology.links.map((l) => l.id),
+        notes: topology.notes.map((n) => n.uid),
       });
     },
 

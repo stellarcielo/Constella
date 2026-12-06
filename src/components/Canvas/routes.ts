@@ -55,7 +55,8 @@ export function routeNodeOf(
       (display.showVlan && data.vnet?.tag ? 1 : 0) + (display.showIp ? data.ip.length : 0);
     return bridgeRouteNode(center, lines);
   }
-  return deviceRouteNode(center, display.showIp ? nameDetails(data.ipLines ?? []) : undefined);
+  const ipLines = "ipLines" in data ? (data.ipLines ?? []) : [];
+  return deviceRouteNode(center, display.showIp ? nameDetails(ipLines) : undefined);
 }
 
 /** 最後に求めた道筋(同じノード・線・表示オプションなら、それを返す) */

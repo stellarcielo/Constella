@@ -68,6 +68,7 @@ import {
   jumpTagSize,
 } from "./jumps";
 import { linkMedia } from "./media";
+import { NOTE_LINE_HEIGHT, NOTE_PADDING, noteBoxSize, noteFontSize, noteLines } from "./notes";
 import {
   attachEnds,
   bridgeRouteNode,
@@ -870,6 +871,29 @@ export function renderSvg(
     linkLabels.push(label(ring.label, ring.name, bundleLabelSize(ring.name), style, bounds));
   }
 
+  // テキスト(SPEC 7.7)。線の上・機器の下に、うすい背景を付けて描く(行の頭の空白も残す)
+  const notes = t.notes.flatMap((note) => {
+    if (note.text === "") return [];
+    const box = noteBoxSize(note);
+    const font = noteFontSize(note);
+    const lineHeight = font * NOTE_LINE_HEIGHT;
+    bounds.add(note.x, note.y, note.x + box.width, note.y + box.height);
+    const text = noteLines(note.text)
+      .map(
+        (line, i) =>
+          `<text x="${n(note.x + NOTE_PADDING.x)}" ` +
+          `y="${n(note.y + NOTE_PADDING.y + lineHeight * (i + 0.5) + font * 0.35)}" ` +
+          `xml:space="preserve" font-family="${escapeXml(FONT)}" font-size="${font}" ` +
+          `fill="${THEME.text}">${escapeXml(line)}</text>`,
+      )
+      .join("");
+    return [
+      `<rect x="${n(note.x)}" y="${n(note.y)}" width="${n(box.width)}" height="${n(box.height)}" ` +
+        `rx="3" fill="${THEME.labelBg}" fill-opacity="${THEME.labelBgOpacity}"/>` +
+        text,
+    ];
+  });
+
   // デバイス(角丸の箱の中のアイコンと、その下の名前)とブリッジの箱
   const nodes: string[] = [];
   const iconScale = ICON_SIZE / ROLE_ICON_VIEWBOX;
@@ -951,6 +975,7 @@ export function renderSvg(
     `<g>${frames.join("")}</g>` +
     `<g>${lines.join("")}</g>` +
     `<g>${frameLabels.join("")}</g>` +
+    `<g>${notes.join("")}</g>` +
     `<g>${nodes.join("")}</g>` +
     `<g>${linkLabels.join("")}</g>` +
     `</svg>\n`;

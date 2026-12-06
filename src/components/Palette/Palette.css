@@ -47,6 +47,22 @@
   user-select: none;
 }
 
+/* テキスト(SPEC 7.7)の項目の印。モデルのアイコンと同じ大きさにする */
+.palette-note-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+  color: var(--text-muted);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 14px;
+  font-weight: 700;
+}
+
 .palette-item:hover {
   background: var(--hover);
 }

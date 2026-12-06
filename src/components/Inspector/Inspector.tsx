@@ -25,6 +25,7 @@ import { CommitInput, CommitTextarea, Field } from "./fields";
 import { GroupInspector } from "./GroupInspector";
 import { TopologyGroupList } from "./GroupList";
 import { LinkInspector } from "./LinkInspector";
+import { NoteInspector } from "./NoteInspector";
 import { VnetInspector } from "./VnetInspector";
 import "./Inspector.css";
 
@@ -45,26 +46,40 @@ export function Inspector() {
     return parsed && host ? [{ host, bridge: parsed.bridge, vnet }] : [];
   });
 
+  // テキスト(SPEC 7.7)
+  const notes = (selection.notes ?? []).flatMap(
+    (uid) => topology.notes.find((n) => n.uid === uid) ?? [],
+  );
+
   const group = selection.group === undefined ? undefined : findGroup(topology, selection.group);
+  const only = (count: number) =>
+    devices.length + bridges.length + links.length + notes.length === 1 && count === 1;
 
   let body;
   if (group) {
     body = <GroupInspector key={group.uid} group={group} />;
-  } else if (bridges.length === 1 && devices.length === 0 && links.length === 0) {
+  } else if (only(notes.length)) {
+    body = <NoteInspector key={notes[0].uid} note={notes[0]} />;
+  } else if (only(bridges.length)) {
     const { host, bridge, vnet } = bridges[0];
     body = vnet ? (
       <VnetInspector key={`${host.uid}:${bridge}`} host={host} vnet={bridge} />
     ) : (
       <BridgeInspector key={`${host.uid}:${bridge}`} host={host} bridge={bridge} />
     );
-  } else if (devices.length === 1 && links.length === 0 && bridges.length === 0) {
+  } else if (only(devices.length)) {
     // ID を変えても開いている IF などの状態が消えないよう、内部の識別子で区別する
     body = <DeviceInspector key={devices[0].uid} device={devices[0]} />;
-  } else if (links.length === 1 && devices.length === 0 && bridges.length === 0) {
+  } else if (only(links.length)) {
     body = <LinkInspector key={links[0].id} link={links[0]} />;
-  } else if (devices.length + bridges.length + links.length > 1) {
+  } else if (devices.length + bridges.length + links.length + notes.length > 1) {
     body = (
-      <SelectionSummary devices={devices.length} bridges={bridges.length} links={links.length} />
+      <SelectionSummary
+        devices={devices.length}
+        bridges={bridges.length}
+        links={links.length}
+        notes={notes.length}
+      />
     );
   } else {
     body = <TopologyInspector />;
@@ -76,10 +91,12 @@ function SelectionSummary({
   devices,
   bridges,
   links,
+  notes,
 }: {
   devices: number;
   bridges: number;
   links: number;
+  notes: number;
 }) {
   const topology = useTopology((s) => s.topology);
   const catalog = useTopology((s) => s.catalog);
@@ -99,8 +116,8 @@ function SelectionSummary({
         <div className="inspector-heading">
           <div className="inspector-title">複数選択</div>
           <div className="inspector-subtitle">
-            デバイス {devices} 台、{bridges > 0 ? `ブリッジ ${bridges} 個、` : ""}リンク {links}{" "}
-            本を選択中
+            デバイス {devices} 台、{bridges > 0 ? `ブリッジ ${bridges} 個、` : ""}リンク {links} 本
+            {notes > 0 ? `、テキスト ${notes} 個` : ""}を選択中
           </div>
         </div>
       </header>
@@ -115,7 +132,7 @@ function SelectionSummary({
             グループにする
           </button>
         )}
-        {devices + bridges === 0 && (
+        {devices + bridges === 0 && links > 0 && (
           <button
             type="button"
             className="inspector-button"

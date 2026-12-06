@@ -27,6 +27,7 @@ export type MenuAction =
   | "resetLabels"
   | "ungroup"
   | "paste"
+  | "addNote"
   | "selectAll"
   | "autoArrange"
   | "resetAllLabels";
@@ -104,7 +105,17 @@ export function contextMenuItems(
     case "nodes": {
       // デバイスでない ID はブリッジの箱。箱だけなら、消すことしかできない
       const devices = selection.devices.filter((id) => t.devices.has(id));
-      if (devices.length === 0) return [del];
+      const notes = selection.notes ?? [];
+      if (devices.length === 0 && notes.length === 0) return [del];
+      // テキスト(SPEC 7.7)だけなら、コピー・カット・削除
+      if (devices.length === 0) {
+        return [
+          { action: "copy", label: "コピー", shortcut: "⌘C", enabled: true },
+          { action: "cut", label: "カット", shortcut: "⌘X", enabled: true },
+          SEPARATOR,
+          del,
+        ];
+      }
       return [
         { action: "connect", label: "接続を始める", enabled: devices.length === 1 },
         SEPARATOR,
@@ -170,6 +181,7 @@ export function contextMenuItems(
     case "pane":
       return [
         { action: "paste", label: "ここにペースト", enabled: true },
+        { action: "addNote", label: "ここにテキストを置く", enabled: true },
         { action: "selectAll", label: "すべてを選択", shortcut: "⌘A", enabled: true },
         SEPARATOR,
         { action: "autoArrange", label: "自動整列", enabled: t.devices.size > 0 },
