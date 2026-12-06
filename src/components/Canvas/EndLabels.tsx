@@ -109,6 +109,8 @@ interface JumpInfo {
   problem?: string;
   /** リンクのラベル(札に添える) */
   label?: string;
+  /** リンクID(「リンクID」の表示のとき、札に添える) */
+  linkId?: string;
   /** まとめた線の本数(まとめていなければ 1) */
   merged: number;
 }
@@ -275,6 +277,7 @@ export function EndLabels() {
             media: data.media,
             problem: /problem-(\w+)/.exec(edge.className ?? "")?.[1],
             label: data.label,
+            linkId: view.showLinkIds ? data.linkId : undefined,
             merged: data.merge?.links.length ?? 1,
           }
         : undefined;
@@ -288,10 +291,13 @@ export function EndLabels() {
           points: drawn.points,
         });
       }
+      // 真ん中の文字(まとめた線は本数、そうでなければリンクID(表示するとき)とラベル)
       const middle = data.merge
-        ? mergeBadge(data.merge.bundles.map((e) => (e ? bundleName(e, show) : undefined)))
-        : data.label;
-      if (middle && !jump) {
+        ? [mergeBadge(data.merge.bundles.map((e) => (e ? bundleName(e, show) : undefined)))]
+        : [view.showLinkIds ? data.linkId : undefined, data.label].filter(
+            (line): line is string => !!line,
+          );
+      if (middle.length > 0 && !jump) {
         obstacles.push({
           center: polylineMidpoint(fan ? fan.branch : drawn.points),
           ...estimateLabelSize(middle),
@@ -532,7 +538,7 @@ function jumpParts(
   for (const { item, jump } of items) {
     const key = bendKey(item.line.a.node, item.line.b.node) ?? "";
     const group = groups.get(key) ?? { labels: [], merged: 1 };
-    group.labels.push(jump.label);
+    group.labels.push(jump.linkId, jump.label);
     group.merged = Math.max(group.merged, jump.merged);
     groups.set(key, group);
   }

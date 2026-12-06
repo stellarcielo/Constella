@@ -156,6 +156,12 @@ export function createMcpServer(deps: McpDeps, source: ModelSource): McpServer {
           .describe(
             "線をまとめて描く(線の多い図を見やすくする。YAML の links は変えない)。同じ 2 台の間の 2 本以上の線は太い 1 本にして、端に IF 名の範囲(Gi0/1-4)、真ん中に本数(×4)を出す。1 台の同じ辺から 3 台以上へ出る線は 1 本の幹にまとめて枝分かれさせ、幹の根元に IF 名の範囲を出す。既定は false",
           ),
+        showLinkIds: z
+          .boolean()
+          .optional()
+          .describe(
+            "リンクID(links の id)を線の真ん中に出す(リンクの label があれば、その上)。既定は false",
+          ),
       },
       annotations: {
         readOnlyHint: false,
@@ -187,6 +193,7 @@ export function createMcpServer(deps: McpDeps, source: ModelSource): McpServer {
         showGuests: args.showGuests ?? true,
         showGroups: args.showGroups ?? true,
         mergeLinks: args.mergeLinks ?? false,
+        showLinkIds: args.showLinkIds ?? false,
         iconImages: await deps.iconImages(source),
       });
       if (output === undefined) return result(notes, svg);

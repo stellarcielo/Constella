@@ -18,6 +18,7 @@ function setup(choose: string | null = "/tmp/out.svg") {
     groupKinds: ["site", "rack", "vlan", "subnet", "as"] as GroupKind[],
     showGuests: true,
     mergeLinks: false,
+    showLinkIds: false,
   };
   const deps = {
     platform: {

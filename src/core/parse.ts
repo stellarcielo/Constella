@@ -487,8 +487,25 @@ class Parser {
           case "label":
             this.setText(link, key, value, linkCtx);
             break;
+          case "id":
+            // リンクID(SPEC 4.3)。デバイスID と同じ文字だけを使える
+            if (isScalar(value) && ["string", "number"].includes(typeof value.value)) {
+              const linkId = String(value.value);
+              if (DEVICE_ID_PATTERN.test(linkId)) {
+                link.linkId = linkId;
+                break;
+              }
+            }
+            this.invalid(
+              link.extra,
+              key,
+              value,
+              linkCtx,
+              "英数字で始まり、英数字と . _ - だけの文字列",
+            );
+            break;
           default:
-            this.unknownKey(key, keyNode, linkCtx, ["a", "b", "media", "label"]);
+            this.unknownKey(key, keyNode, linkCtx, ["id", "a", "b", "media", "label"]);
             link.extra[key] = toJS(value);
         }
       }

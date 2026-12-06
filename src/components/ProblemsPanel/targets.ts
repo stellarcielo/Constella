@@ -53,7 +53,9 @@ export function describeTarget(
 function describeLink(link: Link, show: (iface: string) => string): string {
   const end = (ep: Link["a"]) =>
     ep ? endpointToString({ device: ep.device, iface: show(ep.iface) }) : "?";
-  return `${end(link.a)} ↔ ${end(link.b)}`;
+  // リンクID(SPEC 4.3)があれば、前に添える
+  const id = link.linkId === undefined ? "" : `${link.linkId}: `;
+  return `${id}${end(link.a)} ↔ ${end(link.b)}`;
 }
 
 /**

@@ -1,8 +1,9 @@
-// リンクのインスペクタ: 両端(表示だけ)、両端のトランシーバ、media、label。曲げた線をまっすぐに戻す。
+// リンクのインスペクタ: リンクID、両端(表示だけ)、両端のトランシーバ、media、label。曲げた線をまっすぐに戻す。
 // 飛び先表示(SPEC 7.3)を切り替える。
 
 import {
   bidiPartner,
+  checkLinkId,
   type Endpoint,
   endpointTakesTransceiver,
   endpointTransceiver,
@@ -64,6 +65,19 @@ export function LinkInspector({ link }: { link: Link }) {
       <IssueList issues={linkIssues} />
 
       <section className="inspector-section">
+        {/* リンクID(SPEC 4.3)。空にすると外す */}
+        <Field label="ID">
+          <CommitInput
+            label="リンクID"
+            value={link.linkId ?? ""}
+            placeholder="なし"
+            monospace
+            validate={(v) => checkLinkId(topology, v, link.id)}
+            onCommit={(v) =>
+              edit((t) => updateLink(t, link.id, { linkId: v === "" ? undefined : v }))
+            }
+          />
+        </Field>
         <EndpointField label="端 A" ep={link.a} />
         <EndpointField label="端 B" ep={link.b} />
       </section>

@@ -196,6 +196,8 @@ export interface Endpoint {
 export interface Link {
   /** メモリ上だけの ID。YAML には書き出さない */
   id: string;
+  /** リンクID(YAML の id。SPEC 4.3)。書いていなければ undefined。メモリ上の id とは別 */
+  linkId?: string;
   /** YAML の値が不正なときは undefined(元の値は extra に残る) */
   a?: Endpoint;
   b?: Endpoint;
@@ -325,6 +327,7 @@ export type IssueCode =
   | "invalid-device-id"
   | "duplicate-device-id"
   | "duplicate-group-id"
+  | "duplicate-link-id"
   | "duplicate-interface"
   | "invalid-endpoint"
   | "unknown-model"
@@ -367,7 +370,8 @@ export type IssueTarget =
   /** field があれば、YAML ではその項目の値を指す */
   | { kind: "device"; id: string; field?: string }
   | { kind: "interface"; device: string; name: string }
-  | { kind: "link"; id: string; end?: "a" | "b" }
+  /** end があれば、その端の値。field があれば、YAML ではその項目の値を指す */
+  | { kind: "link"; id: string; end?: "a" | "b"; field?: "id" }
   | { kind: "layout"; id: string }
   /** 手で動かしたラベルの位置(layout._labels のキー) */
   | { kind: "label"; key: string }

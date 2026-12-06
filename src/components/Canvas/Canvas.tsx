@@ -824,6 +824,7 @@ function buildEdges(
         aIps: aInfo?.ip?.map(ipText(a.device)),
         bIps: bInfo?.ip?.map(ipText(b.device)),
         label: link.label,
+        linkId: link.linkId,
         slotIndex: slot.index,
         slotCount: slot.count,
         aBridge: na !== a.device,

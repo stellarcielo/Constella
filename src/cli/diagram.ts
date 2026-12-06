@@ -59,7 +59,10 @@ export function issueLine(file: string, issue: PlacedIssue): string {
 export const isViewLayer = (value: string): value is ViewLayer =>
   (VIEW_LAYERS as readonly string[]).includes(value);
 
-/** SVG の表示(CLI の --layer・--long-names・--no-if-labels・--no-guests・--no-groups・--merge-links) */
+/**
+ * SVG の表示(CLI の --layer・--long-names・--no-if-labels・--no-guests・--no-groups・--merge-links・
+ * --link-ids)
+ */
 export interface DiagramSvgOptions {
   layer: ViewLayer;
   longIfNames: boolean;
@@ -68,6 +71,8 @@ export interface DiagramSvgOptions {
   showGroups: boolean;
   /** 同じ 2 台の間の 2 本以上の線を、1 本にまとめて描く */
   mergeLinks: boolean;
+  /** リンクID を線の真ん中に描く */
+  showLinkIds: boolean;
   /** アイコンの画像(ファイル名 → data: URL) */
   iconImages: ReadonlyMap<string, string>;
 }
@@ -94,6 +99,7 @@ export async function diagramSvg(
     showGroups: layer.showGroups && options.showGroups,
     longIfNames: options.longIfNames,
     mergeLinks: options.mergeLinks,
+    showLinkIds: options.showLinkIds,
     fallbackPositions,
     iconImages: options.iconImages,
   });

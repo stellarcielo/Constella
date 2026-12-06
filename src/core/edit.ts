@@ -365,11 +365,43 @@ export function updateInterface(
   else if (!existing) device.interfaces.set(name, info);
 }
 
-export type LinkChanges = Partial<Pick<Link, "media" | "label">>;
+export type LinkChanges = Partial<Pick<Link, "media" | "label" | "linkId">>;
 
 export function updateLink(t: Topology, linkId: string, changes: LinkChanges): void {
   const link = t.links.find((l) => l.id === linkId);
-  if (link) applyChanges(link, changes);
+  if (!link) return;
+  applyChanges(link, changes);
+  // リンクID は YAML では id に書く(読めなかった値は extra の id に残っている)
+  if ("linkId" in changes) Reflect.deleteProperty(link.extra, "id");
+}
+
+/**
+ * リンクID(SPEC 4.3)として使えるか。使えなければ理由を返す。空なら ID を外す(使える)。
+ * linkUid は自分のリンクの(メモリ上の)id
+ */
+export function checkLinkId(t: Topology, id: string, linkUid?: string): string | undefined {
+  if (id === "") return undefined;
+  if (!DEVICE_ID_PATTERN.test(id)) return "英数字で始まり、英数字と . _ - だけを使えます";
+  if (t.links.some((l) => l.id !== linkUid && l.linkId === id))
+    return `「${id}」は既に使われています`;
+  return undefined;
+}
+
+/**
+ * 複製したリンクのリンクID(SPEC 7.4)。空いていればそのまま、使われていれば末尾の数字を
+ * 今ある最大の番号 + 1 にする(桁数はそろえる。C001 → C002、数字が無ければ uplink → uplink2)
+ */
+export function copiedLinkId(taken: ReadonlySet<string>, id: string): string {
+  if (!taken.has(id)) return id;
+  const prefix = id.replace(/\d+$/, "");
+  const width = id.length - prefix.length;
+  // 数字の無い ID は 1 番とみなす
+  let max = width === 0 ? 1 : 0;
+  for (const other of taken) {
+    const rest = other.slice(prefix.length);
+    if (other.startsWith(prefix) && /^\d+$/.test(rest)) max = Math.max(max, Number(rest));
+  }
+  return `${prefix}${String(max + 1).padStart(width, "0")}`;
 }
 
 /**

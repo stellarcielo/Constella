@@ -306,7 +306,14 @@ class Writer {
     for (const link of links) {
       let node = nodes.get(link.id);
       if (node && items.includes(node)) {
+        const hadId = node.has("id");
         this.syncFields(node, linkFields(link), link.extra);
+        // 足したリンクID は、いちばん前に置く(新しいリンクと同じ並び)
+        if (!hadId && node.has("id")) {
+          // map.set で足した項目のキーは、文字列のまま入っている
+          const pair = node.items.find((p) => p.key === "id" || keyText(p.key) === "id");
+          if (pair) node.items = [pair, ...node.items.filter((p) => p !== pair)];
+        }
       } else {
         node = this.newMap(linkFields(link), link.extra);
         items.push(node);
@@ -863,6 +870,7 @@ function infoFields(info: InterfaceInfo): Fields {
 
 function linkFields(link: Link): Fields {
   return [
+    ["id", link.linkId],
     ["a", link.a && endpointToString(link.a)],
     ["b", link.b && endpointToString(link.b)],
     ["media", link.media],

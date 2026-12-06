@@ -111,6 +111,8 @@ export interface RenderOptions {
   showGuests?: boolean;
   /** 同じ 2 台の間の 2 本以上の線を、1 本にまとめて描くか(ツールバーの「線をまとめる」) */
   mergeLinks?: boolean;
+  /** リンクID(SPEC 4.3)を線の真ん中に描くか(ツールバーの「リンクID」) */
+  showLinkIds?: boolean;
   /** モデルのアイコンの画像(アイコンのフォルダのファイル名 → data: URL。SPEC 5.1)。書き出しに埋め込む */
   iconImages?: ReadonlyMap<string, string>;
   /** 図のまわりの余白 */
@@ -720,7 +722,11 @@ export function renderSvg(
         const pair = key ?? "";
         const group = jumpGroups.get(pair) ?? { labels: [], merged: 1 };
         if (merged) group.merged = members.length;
-        else group.labels.push(link.label);
+        else {
+          // 札には、リンクID(表示するとき)とリンクのラベルを添える
+          if (options.showLinkIds) group.labels.push(link.linkId);
+          group.labels.push(link.label);
+        }
         jumpGroups.set(pair, group);
         continue;
       }
@@ -744,10 +750,21 @@ export function renderSvg(
     lines.push(
       `<path d="${path}" fill="none" stroke-width="2" ${MEDIA_STYLES[linkMedia(link, t, catalog)]}/>`,
     );
-    if (link.label) {
+    // 線の真ん中に、リンクID(表示するとき)とリンクのラベルを縦に並べる(ID が上)
+    const linkId = options.showLinkIds ? link.linkId : undefined;
+    const idSize = linkId === undefined ? undefined : estimateLabelSize(linkId);
+    const labelSize = link.label ? estimateLabelSize(link.label) : undefined;
+    if (linkId !== undefined && idSize) {
+      const at = labelSize ? { x: center.x, y: center.y - labelSize.height / 2 } : center;
+      const style = { font: MONO_FONT, fontSize: 10, color: THEME.text, border: false };
+      linkLabels.push(label(at, linkId, idSize, style, bounds));
+      obstacles.push({ center: at, ...idSize });
+    }
+    if (link.label && labelSize) {
+      const at = idSize ? { x: center.x, y: center.y + idSize.height / 2 } : center;
       const style = { font: FONT, fontSize: 11, color: THEME.textMuted, border: false };
-      linkLabels.push(label(center, link.label, estimateLabelSize(link.label), style, bounds));
-      obstacles.push({ center, ...estimateLabelSize(link.label) });
+      linkLabels.push(label(at, link.label, labelSize, style, bounds));
+      obstacles.push({ center: at, ...labelSize });
     }
   }
 

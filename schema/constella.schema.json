@@ -325,6 +325,11 @@
       "required": ["a", "b"],
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "description": "リンクID(任意)。ほかのリンクと重ならない名前。英数字で始まり、英数字と . _ - だけを使える(例: C001)。表示オプション「リンクID」で線の真ん中に出る",
+          "type": ["string", "number"],
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
         "a": { "$ref": "#/definitions/endpoint" },
         "b": { "$ref": "#/definitions/endpoint" },
         "media": { "$ref": "#/definitions/media" },

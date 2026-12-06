@@ -22,6 +22,7 @@ export interface ExportCommandDeps {
     groupKinds: GroupKind[];
     showGuests: boolean;
     mergeLinks: boolean;
+    showLinkIds: boolean;
   };
   /** アイコンの画像(ファイル名 → data: URL。SPEC 5.1)。書き出しに埋め込む */
   iconImages(): ReadonlyMap<string, string>;

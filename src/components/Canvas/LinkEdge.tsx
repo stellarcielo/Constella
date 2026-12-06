@@ -1,7 +1,7 @@
 // リンクの線(SPEC 7.3)。デバイスのアイコンの中心同士を直線で結ぶ(フローティングエッジ)。
 // 曲げる点があれば、その点を順に通る折れ線にする(点のつまみは BendHandles が出す)。
 // 直角の線の図では、曲げていない線は自動の道筋(routes.ts)にする。
-// 中央にリンクのラベルを出し、同じ 2 台の間の複数リンクは平行にずらす。線の色と種類は media で決まる(Canvas.css)。
+// 中央にリンクのラベル(「リンクID」の表示のときは、その上にリンクID)を出し、同じ 2 台の間の複数リンクは平行にずらす。線の色と種類は media で決まる(Canvas.css)。
 // まとめ表示(SPEC 7.3)では、同じ 2 台の間の 2 本以上の線を太い 1 本にして、中央に本数(×4)を出す。
 // 幹にまとめた線は、枝だけを描く(幹と横の線は FanTrunks がまとめて描く)。
 // 飛び先表示の線は描かない(両端と札は、IF 名ラベルの位置に合わせて JumpLinks が描く)。
@@ -48,6 +48,8 @@ export type LinkEdgeData = {
   bIps?: string[];
   /** リンク中央に出す文字 */
   label?: string;
+  /** リンクID(SPEC 4.3)。「リンクID」の表示のとき、リンク中央(ラベルの上)に出す */
+  linkId?: string;
   /** 同じ 2 台の間(自分自身へのリンクなら同じデバイス)のリンクのうち何本目か */
   slotIndex: number;
   slotCount: number;
@@ -84,6 +86,7 @@ export function LinkEdge({ id, source, target, data, selected }: EdgeProps<LinkE
   const drag = useUi((u) => (u.bendDrag?.key === data?.bendKey ? u.bendDrag : undefined));
   const routing = useRoutes();
   const longIfNames = useUi((u) => u.view.longIfNames);
+  const showLinkIds = useUi((u) => u.view.showLinkIds);
   const selecting = useUi((u) => u.mode === "select");
   if (!s || !t || !data || (data.jump && source !== target)) return null;
 
@@ -126,10 +129,11 @@ export function LinkEdge({ id, source, target, data, selected }: EdgeProps<LinkE
           </Label>
         </EdgeLabelRenderer>
       )}
-      {data.label && !data.merge && (
+      {(data.label || (showLinkIds && data.linkId)) && !data.merge && (
         <EdgeLabelRenderer>
           <Label at={center} className={`link-label${selected ? " selected" : ""}`}>
-            {data.label}
+            {showLinkIds && data.linkId && <div className="link-id">{data.linkId}</div>}
+            {data.label && <div>{data.label}</div>}
           </Label>
         </EdgeLabelRenderer>
       )}

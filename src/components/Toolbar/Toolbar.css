@@ -1,8 +1,10 @@
+/* 幅が足りなければ、ボタンのまとまりごと次の段に回す(ボタンの文字は折り返さない) */
 .toolbar {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   align-items: center;
-  padding: 0 12px;
+  padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
 }
@@ -19,7 +21,8 @@
 }
 
 .toolbar-button {
-  padding: 3px 12px;
+  padding: 3px 10px;
+  white-space: nowrap;
   border: none;
   background: var(--bg);
   color: var(--text);

@@ -71,6 +71,8 @@ export interface ViewOptions {
   showGuests: boolean;
   /** 同じ 2 台の間の 2 本以上の線を、1 本にまとめて描く(ツールバーの「線をまとめる」。SPEC 7.3) */
   mergeLinks: boolean;
+  /** リンクID(SPEC 4.3)を線の真ん中に表示する(ツールバーの「リンクID」) */
+  showLinkIds: boolean;
   /** 機器を動かす・置くときに、アイコンの中心を背景の点(方眼)に合わせる(ツールバーの「グリッド」。SPEC 7.4) */
   snapToGrid: boolean;
 }
@@ -86,6 +88,7 @@ export const DEFAULT_VIEW: ViewOptions = {
   groupKinds: [...LAYER_GROUP_KINDS],
   showGuests: true,
   mergeLinks: false,
+  showLinkIds: false,
   snapToGrid: false,
 };
 const VIEW_STORAGE_KEY = "constella.view";
@@ -295,6 +298,7 @@ function loadView(storage?: ViewStorage): ViewOptions {
       groupKinds,
       showGuests,
       mergeLinks,
+      showLinkIds,
       snapToGrid,
     } = saved as Record<string, unknown>;
     return {
@@ -311,6 +315,7 @@ function loadView(storage?: ViewStorage): ViewOptions {
         : DEFAULT_VIEW.groupKinds,
       showGuests: typeof showGuests === "boolean" ? showGuests : DEFAULT_VIEW.showGuests,
       mergeLinks: typeof mergeLinks === "boolean" ? mergeLinks : DEFAULT_VIEW.mergeLinks,
+      showLinkIds: typeof showLinkIds === "boolean" ? showLinkIds : DEFAULT_VIEW.showLinkIds,
       snapToGrid: typeof snapToGrid === "boolean" ? snapToGrid : DEFAULT_VIEW.snapToGrid,
     };
   } catch {

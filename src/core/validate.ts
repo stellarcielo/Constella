@@ -557,6 +557,20 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
     }
   }
 
+  // リンクID(SPEC 4.3)の重複。同じ ID のリンクすべてに出す
+  const linkIds = new Map<string, number>();
+  for (const link of t.links) {
+    if (link.linkId !== undefined) linkIds.set(link.linkId, (linkIds.get(link.linkId) ?? 0) + 1);
+  }
+  for (const link of t.links) {
+    if (link.linkId === undefined || (linkIds.get(link.linkId) ?? 0) < 2) continue;
+    add("error", "duplicate-link-id", `リンクID「${link.linkId}」が重複しています`, {
+      kind: "link",
+      id: link.id,
+      field: "id",
+    });
+  }
+
   // グループ(フェーズ3-1 Q6): 存在しないメンバー(SPEC 4.5 の「存在しないデバイスへの参照」)と id の重複
   const groupIds = new Set<string>();
   t.groups.forEach((group, index) => {
@@ -793,7 +807,8 @@ export function locateTarget(base: YamlBase, target: IssueTarget): SourceRange |
     case "link": {
       const node = base.linkNodes.get(target.id);
       if (!node) return undefined;
-      return rangeOf(target.end ? (node.get(target.end, true) as Node | undefined) : node);
+      const key = target.end ?? target.field;
+      return rangeOf(key ? ((node.get(key, true) as Node | undefined) ?? node) : node);
     }
     case "layout":
       return rangeOf(findPair(doc.get("layout", true), (k) => k === target.id)?.key);

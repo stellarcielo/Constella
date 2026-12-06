@@ -163,6 +163,15 @@ export function Toolbar() {
         <button
           type="button"
           className="toolbar-button"
+          aria-pressed={view.showLinkIds}
+          title="リンクID(YAML のリンクの id)を、線の真ん中に表示する(リンクのラベルがあれば、その上)"
+          onClick={() => uiStore.getState().setView({ showLinkIds: !view.showLinkIds })}
+        >
+          リンクID
+        </button>
+        <button
+          type="button"
+          className="toolbar-button"
           aria-pressed={view.showIfLabels}
           title="リンク両端の IF 名を表示する"
           onClick={() => uiStore.getState().setView({ showIfLabels: !view.showIfLabels })}

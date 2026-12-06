@@ -117,6 +117,7 @@ describe("uiStore: 表示オプション", () => {
       groupKinds: ["site", "rack", "vlan", "subnet", "as"],
       showGuests: true,
       mergeLinks: false,
+      showLinkIds: false,
       snapToGrid: false,
     });
   });
@@ -137,6 +138,7 @@ describe("uiStore: 表示オプション", () => {
       groupKinds: ["site", "rack", "vlan", "subnet", "as"],
       showGuests: true,
       mergeLinks: false,
+      showLinkIds: false,
       snapToGrid: false,
     };
     expect(JSON.parse(storage.data.get("constella.view") ?? "")).toEqual(saved);
@@ -171,6 +173,15 @@ describe("uiStore: 表示オプション", () => {
     expect(createUiStore(memoryStorage('{"showIp":false}')).getState().view.mergeLinks).toBe(false);
   });
 
+  it("リンクID の表示を覚えておく。前の版で保存した設定には無いので、既定(出さない)にする", () => {
+    expect(createUiStore(memoryStorage('{"showLinkIds":true}')).getState().view.showLinkIds).toBe(
+      true,
+    );
+    expect(createUiStore(memoryStorage('{"showIp":false}')).getState().view.showLinkIds).toBe(
+      false,
+    );
+  });
+
   it("枠の種類は、知っている種類だけを読み込む", () => {
     const view = createUiStore(memoryStorage('{"groupKinds":["vlan","floor",3]}')).getState().view;
     expect(view.groupKinds).toEqual(["vlan"]);
@@ -194,6 +205,7 @@ describe("uiStore: 表示オプション", () => {
       groupKinds: ["vlan"],
       showGuests: true,
       mergeLinks: true,
+      showLinkIds: false,
       snapToGrid: false,
     });
   });

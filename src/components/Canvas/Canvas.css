@@ -300,6 +300,18 @@
   color: var(--text-muted);
 }
 
+/* リンクID(SPEC 4.3)。リンクのラベルの上に、IF 名ラベルと同じ字で出す */
+.link-label .link-id {
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  text-align: center;
+}
+
+.link-label.selected .link-id {
+  color: inherit;
+}
+
 /* 選択モードでは、IF 名ラベルをドラッグで動かせる(SPEC 7.3) */
 .link-if-label.movable {
   cursor: grab;

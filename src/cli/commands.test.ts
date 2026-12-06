@@ -211,6 +211,16 @@ describe("constella render(SPEC 11 章)", () => {
     expect(cli.written.get("merged.svg")).toContain(">Gi0/0-1</text>");
   });
 
+  it("--link-ids で、リンクID を線の真ん中に描く", async () => {
+    const cli = setup({
+      "i.yaml": good.replace("  - { a: r1:Gi0/0", "  - { id: C001, a: r1:Gi0/0"),
+    });
+    await cli.run("render", "i.yaml", "-o", "plain.svg");
+    await cli.run("render", "i.yaml", "--link-ids", "-o", "ids.svg");
+    expect(cli.written.get("plain.svg")).not.toContain(">C001</text>");
+    expect(cli.written.get("ids.svg")).toContain(">C001</text>");
+  });
+
   it("図にエラーがあっても描いて知らせる。YAML として読めなければ 1", async () => {
     const cli = setup({ "bad.yaml": bad, "x.yaml": "constella: 1\ndevices: [\n" });
     expect(await cli.run("render", "bad.yaml", "-o", "b.svg")).toBe(EXIT.ok);

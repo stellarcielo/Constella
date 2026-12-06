@@ -4,7 +4,7 @@
 import { bendKey, orientBends, parseBendKey } from "./bendKeys";
 import { bendKeyNorm, linkBendKey, movableBendKeys, moveBends, setBends } from "./bends";
 import { bridgeKey, parseBridgeKey } from "./bridges";
-import { nextDeviceId, roundPosition } from "./edit";
+import { copiedLinkId, nextDeviceId, roundPosition } from "./edit";
 import { copiedGroupId } from "./groups";
 import { resolveGuest } from "./hosts";
 import { labelKey, labelKeyNorm, movableLabelKeys } from "./labelLayout";
@@ -17,7 +17,7 @@ import {
   parseEndpoint,
   resolveRole,
 } from "./topology";
-import type { ModelCatalog, Position, Topology } from "./types";
+import type { Link, ModelCatalog, Position, Topology } from "./types";
 
 /**
  * 選んだデバイスと、その間で完結するリンク(両端とも選んだデバイスにある)と座標を取り出す。
@@ -145,17 +145,24 @@ export function pasteFragment(
     else if (!existing.has(device.host)) delete device.host;
   }
   const links: string[] = [];
+  // リンクID は、使われていれば番号を振り直す(SPEC 7.4)
+  const linkIds = new Set(t.links.flatMap((l) => (l.linkId === undefined ? [] : [l.linkId])));
   for (const link of fragment.links) {
     const a = link.a && ids.get(link.a.device);
     const b = link.b && ids.get(link.b.device);
     if (!link.a || !link.b || !a || !b) continue;
     const id = createLinkId();
-    t.links.push({
+    const copied: Link = {
       ...structuredClone(link),
       id,
       a: { device: a, iface: link.a.iface },
       b: { device: b, iface: link.b.iface },
-    });
+    };
+    if (link.linkId !== undefined) {
+      copied.linkId = copiedLinkId(linkIds, link.linkId);
+      linkIds.add(copied.linkId);
+    }
+    t.links.push(copied);
     links.push(id);
   }
 

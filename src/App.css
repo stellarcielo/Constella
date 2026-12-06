@@ -128,7 +128,7 @@ body {
 .app > .toolbar {
   box-sizing: border-box;
   flex: none;
-  height: 40px;
+  min-height: 40px;
 }
 
 .app > .statusbar {
