@@ -33,6 +33,7 @@ export * from "./bendKeys";
 export * from "./bends";
 export * from "./bundles";
 export * from "./linkMerge";
+export * from "./linkStyle";
 export * from "./fans";
 export * from "./jumps";
 export * from "./notes";

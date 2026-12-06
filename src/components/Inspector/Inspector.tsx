@@ -25,6 +25,7 @@ import { CommitInput, CommitTextarea, Field } from "./fields";
 import { GroupInspector } from "./GroupInspector";
 import { TopologyGroupList } from "./GroupList";
 import { LinkInspector } from "./LinkInspector";
+import { LinkLookFields } from "./LinkLookFields";
 import { NoteInspector } from "./NoteInspector";
 import { VnetInspector } from "./VnetInspector";
 import "./Inspector.css";
@@ -105,7 +106,8 @@ function SelectionSummary({
   const edit = topologyStore.getState().edit;
   const problem = bundleProblem(topology, selected);
   const linksOnly = devices + bridges === 0;
-  const picked = linksOnly ? topology.links.filter((l) => selected.includes(l.id)) : [];
+  const chosenLinks = topology.links.filter((l) => selected.includes(l.id));
+  const picked = linksOnly ? chosenLinks : [];
   const endText = (link: Link, end: "a" | "b") => {
     const ep = link[end];
     return ep ? `${ep.device}:${show(ep.iface)}` : "?";
@@ -161,6 +163,12 @@ function SelectionSummary({
           選択したものを削除
         </button>
       </section>
+      {/* 線の見た目(SPEC 4.3)は、選んだリンクすべてに付ける */}
+      {chosenLinks.length > 0 && (
+        <section className="inspector-section">
+          <LinkLookFields links={chosenLinks} />
+        </section>
+      )}
       {picked.length > 0 && (
         <section className="inspector-section">
           <h3>選んでいるリンク</h3>

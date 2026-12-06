@@ -420,3 +420,53 @@ textarea.field-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 線の見た目の色(SPEC 4.3)。自動・決まった 8 色・ほかの色 */
+.link-color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.link-color-swatch,
+.link-color-auto {
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.link-color-swatch {
+  width: 20px;
+}
+
+.link-color-auto {
+  padding: 0 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.link-color-custom {
+  width: 26px;
+  height: 22px;
+  padding: 0 2px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.link-color-swatch.selected,
+.link-color-auto.selected,
+.link-color-custom.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.link-look-mixed {
+  color: var(--text-muted);
+  font-size: 11px;
+}

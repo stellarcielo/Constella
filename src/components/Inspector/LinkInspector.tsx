@@ -1,4 +1,5 @@
-// リンクのインスペクタ: リンクID、両端(表示だけ)、両端のトランシーバ、media、label。曲げた線をまっすぐに戻す。
+// リンクのインスペクタ: リンクID、両端(表示だけ)、両端のトランシーバ、media、label、線の見た目(色・太さ・種類)。
+// 曲げた線をまっすぐに戻す。
 // 飛び先表示(SPEC 7.3)を切り替える。
 
 import {
@@ -26,6 +27,7 @@ import { useIfNameFormatter } from "../ifNames";
 import { MEDIA_LABELS, PORT_TYPE_LABELS } from "../portTypes";
 import { CommitInput, Field } from "./fields";
 import { IssueList } from "./IssueList";
+import { LinkLookFields } from "./LinkLookFields";
 import { TransceiverInput } from "./TransceiverInput";
 
 const isMedia = (value: string): value is Media => (MEDIA as readonly string[]).includes(value);
@@ -118,6 +120,7 @@ export function LinkInspector({ link }: { link: Link }) {
             onCommit={(v) => edit((t) => updateLink(t, link.id, { label: v }))}
           />
         </Field>
+        <LinkLookFields links={[link]} />
       </section>
 
       <section className="inspector-actions">

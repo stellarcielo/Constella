@@ -5,8 +5,9 @@
 // ラベルより前に置く(入れ物を分けると、あとから作られたほうが手前に来て、幹がラベルの上に描かれることがある)。
 
 import type { MouseEvent } from "react";
-import { type FanShape, type Media, type Point, polylinePath } from "../../core";
+import { type FanShape, type LinkLook, type Media, type Point, polylinePath } from "../../core";
 import { useUi } from "../../store";
+import { lookClasses, lookVars } from "./linkLook";
 import { openLinksMenu, selectLinks } from "./merged";
 
 /** 描く幹。links は幹にまとめたリンク、highlights は選んだ枝の、幹の根元から枝の始まりまで */
@@ -14,6 +15,8 @@ export interface FanTrunk {
   shape: FanShape;
   links: string[];
   media: Media;
+  /** 幹の見た目(SPEC 4.3。幹にまとめた線すべてで同じ項目だけ) */
+  look: LinkLook;
   highlights: Point[][];
 }
 
@@ -22,12 +25,16 @@ export function FanTrunks({ fans }: { fans: FanTrunk[] }) {
   if (fans.length === 0) return null;
   return (
     <svg className="fan-trunks">
-      {fans.map(({ shape, links, media, highlights }) => {
+      {fans.map(({ shape, links, media, look, highlights }) => {
         const d = [shape.trunk, ...(shape.bus ? [shape.bus] : [])]
           .map((part) => polylinePath(part))
           .join(" ");
         return (
-          <g key={shape.key} className={`fan-trunk media-${media}`}>
+          <g
+            key={shape.key}
+            className={["fan-trunk", `media-${media}`, ...lookClasses(look)].join(" ")}
+            style={lookVars(look)}
+          >
             <path className="fan-trunk-line" d={d} />
             {highlights.map((points, i) => (
               <path key={i} className="fan-trunk-selected" d={polylinePath(points)} />

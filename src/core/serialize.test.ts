@@ -269,7 +269,7 @@ devices:
 links:
   - a: rt1
     b: x:y
-    color: red
+    cable: cat6
   - just a string
 layout:
   rt1: here
@@ -287,7 +287,7 @@ layout:
       "role: toaster",
       "vendor: acme",
       "a: rt1\n",
-      "color: red",
+      "cable: cat6",
       "just a string",
       "rt1: here",
     ]) {
@@ -446,7 +446,7 @@ describe("rebaseOnText: 保存した YAML の読み直し", () => {
 
   it("リンクの問題は、今のトポロジのリンクID に付け替える", () => {
     const { topology, base } = load(
-      "constella: 1\nlinks:\n  - a: x:1\n    b: y:2\n    color: red\n",
+      "constella: 1\nlinks:\n  - a: x:1\n    b: y:2\n    cable: cat6\n",
     );
     const { text } = serializeTopology(topology, base);
     const issues = rebaseOnText(text, topology, testCatalog)?.fileIssues ?? [];

@@ -10,7 +10,7 @@
 // (入れ物を分けると、あとから作られたほうが手前に来て、線の端がラベルの上に描かれることがある)。
 
 import { useReactFlow } from "@xyflow/react";
-import { type MouseEvent, type PointerEvent, useRef } from "react";
+import { type CSSProperties, type MouseEvent, type PointerEvent, useRef } from "react";
 import { type Point, polylinePath, type Position, snapPoint } from "../../core";
 import { topologyStore, uiStore, useUi } from "../../store";
 import { Label } from "./LinkEdge";
@@ -20,6 +20,8 @@ import { openLinksMenu, selectLinks } from "./merged";
 export interface JumpStub {
   id: string;
   className: string;
+  /** 線の色と太さ(CSS の変数。lookVars) */
+  style: CSSProperties;
   selected: boolean;
   /** この線が表すリンク(まとめた線なら、まとめたリンクすべて) */
   links: string[];
@@ -41,6 +43,8 @@ export interface JumpTagItem {
   /** 1 行目は相手の名前、2 行目からはリンクのラベル */
   lines: string[];
   className: string;
+  /** 枠の色(CSS の変数。lookVars) */
+  style: CSSProperties;
   selected: boolean;
   /** 手で動かした札か */
   moved: boolean;
@@ -159,10 +163,11 @@ export function JumpLinks({
             <path key={`ghost:${id}`} className="jump-ghost" d={polylinePath(points)} />
           ) : null,
         )}
-        {stubs.map(({ id, className, selected, links, parts }) => (
+        {stubs.map(({ id, className, style, selected, links, parts }) => (
           <g
             key={id}
             className={`react-flow__edge jump-link ${className}${selected ? " selected" : ""}`}
+            style={style}
           >
             {parts.map((part, i) => (
               <path key={i} className="react-flow__edge-path" d={polylinePath(part)} />
@@ -185,6 +190,7 @@ export function JumpLinks({
         <Label
           key={tag.key}
           at={tag.at}
+          style={tag.style}
           className={[
             "jump-tag",
             tag.className,

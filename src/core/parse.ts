@@ -15,6 +15,7 @@ import { bendKey, orientBends, parseBendKey, renamePairNodes } from "./bendKeys"
 import { bridgeKey, parseBridgeKey } from "./bridges";
 import { ifNameKey, normalizeIfName } from "./ifname";
 import { labelKey } from "./labelLayout";
+import { isLinkColor } from "./linkStyle";
 import { yamlErrorMessage } from "./text";
 import {
   createLinkId,
@@ -29,6 +30,9 @@ import {
   type Extra,
   FORMAT_VERSION,
   GROUP_KINDS,
+  LINE_STYLES,
+  LINK_COLORS,
+  LINK_WIDTHS,
   NOTE_SIZES,
   type Group,
   BOND_MODES,
@@ -487,6 +491,26 @@ class Parser {
           case "label":
             this.setText(link, key, value, linkCtx);
             break;
+          case "color": {
+            // 線の色(SPEC 4.3)。決まった色の名前か #rrggbb
+            const color = isScalar(value) && typeof value.value === "string" ? value.value : "";
+            if (isLinkColor(color)) link.color = color;
+            else
+              this.invalid(link.extra, key, value, linkCtx, `${LINK_COLORS.join(" / ")} / #rrggbb`);
+            break;
+          }
+          case "width": {
+            const width = enumValue(value, LINK_WIDTHS);
+            if (width) link.width = width;
+            else this.invalid(link.extra, key, value, linkCtx, LINK_WIDTHS.join(" / "));
+            break;
+          }
+          case "line": {
+            const line = enumValue(value, LINE_STYLES);
+            if (line) link.line = line;
+            else this.invalid(link.extra, key, value, linkCtx, LINE_STYLES.join(" / "));
+            break;
+          }
           case "id":
             // リンクID(SPEC 4.3)。デバイスID と同じ文字だけを使える
             if (isScalar(value) && ["string", "number"].includes(typeof value.value)) {
@@ -505,7 +529,16 @@ class Parser {
             );
             break;
           default:
-            this.unknownKey(key, keyNode, linkCtx, ["id", "a", "b", "media", "label"]);
+            this.unknownKey(key, keyNode, linkCtx, [
+              "id",
+              "a",
+              "b",
+              "media",
+              "label",
+              "color",
+              "width",
+              "line",
+            ]);
             link.extra[key] = toJS(value);
         }
       }

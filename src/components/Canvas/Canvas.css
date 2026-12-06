@@ -197,10 +197,13 @@
   resize: none;
 }
 
-/* リンクの線。色と種類は media で決まる(SPEC 7.3) */
+/*
+ * リンクの線。色と種類は media で決まる(SPEC 7.3)。太さは --link-width(まとめた線と、線の見た目の太さ。
+ * LinkEdge が渡す)
+ */
 .react-flow__edge-path {
   stroke: var(--media-copper);
-  stroke-width: 2;
+  stroke-width: var(--link-width, 2px);
 }
 
 .react-flow__edge.media-fiber .react-flow__edge-path {
@@ -220,18 +223,30 @@
   stroke-linecap: round;
 }
 
+/* 線の見た目(SPEC 4.3)。書いた色・種類は media の決まりより優先し、選んだ印と問題の色はさらに優先する */
+.react-flow__edge.look-color .react-flow__edge-path {
+  stroke: var(--link-color);
+}
+
+.react-flow__edge.line-solid .react-flow__edge-path {
+  stroke-dasharray: none;
+  stroke-linecap: butt;
+}
+
+.react-flow__edge.line-dashed .react-flow__edge-path {
+  stroke-dasharray: 8 5;
+  stroke-linecap: butt;
+}
+
+.react-flow__edge.line-dotted .react-flow__edge-path {
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+}
+
+/* 選んだ線は、選んだ色で 1px 太くする(まとめた線は、もともと太い) */
 .react-flow__edge.selected .react-flow__edge-path {
   stroke: var(--accent);
-  stroke-width: 3;
-}
-
-/* まとめた線(まとめ表示。SPEC 7.3)は太くする */
-.react-flow__edge.merged .react-flow__edge-path {
-  stroke-width: 4;
-}
-
-.react-flow__edge.merged.selected .react-flow__edge-path {
-  stroke-width: 5;
+  stroke-width: calc(var(--link-width, 2px) + 1px);
 }
 
 .react-flow__edge.problem-warning .react-flow__edge-path {
@@ -423,7 +438,7 @@
 .fan-trunk-line {
   fill: none;
   stroke: var(--media-copper);
-  stroke-width: 2;
+  stroke-width: var(--link-width, 2px);
 }
 
 .fan-dot {
@@ -455,11 +470,35 @@
   stroke-linecap: round;
 }
 
+/* 幹の見た目(SPEC 4.3。幹にまとめた線すべてで同じ項目だけ) */
+.fan-trunk.look-color .fan-trunk-line {
+  stroke: var(--link-color);
+}
+
+.fan-trunk.look-color .fan-dot {
+  fill: var(--link-color);
+}
+
+.fan-trunk.line-solid .fan-trunk-line {
+  stroke-dasharray: none;
+  stroke-linecap: butt;
+}
+
+.fan-trunk.line-dashed .fan-trunk-line {
+  stroke-dasharray: 8 5;
+  stroke-linecap: butt;
+}
+
+.fan-trunk.line-dotted .fan-trunk-line {
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+}
+
 /* 選んだ枝の、幹の根元からその枝まで */
 .fan-trunk-selected {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 3;
+  stroke-width: calc(var(--link-width, 2px) + 1px);
 }
 
 /* クリックで、幹にまとめた線をすべて選ぶ(見えない太い線) */
@@ -547,6 +586,11 @@
 
 .jump-tag.media-virtual {
   border-style: dotted;
+}
+
+/* 線の見た目の色(SPEC 4.3)。問題の色と選んだ印は、さらに優先する */
+.jump-tag.look-color {
+  border-color: var(--link-color);
 }
 
 .jump-tag.problem-warning {

@@ -67,6 +67,16 @@ import {
   jumpTagLines,
   jumpTagSize,
 } from "./jumps";
+import {
+  commonLook,
+  hasLook,
+  LINE_DASHES,
+  type LinkLook,
+  linkColorValue,
+  linkWidthPx,
+  lookOf,
+  mediaLine,
+} from "./linkStyle";
 import { linkMedia } from "./media";
 import { NOTE_LINE_HEIGHT, NOTE_PADDING, noteBoxSize, noteFontSize, noteLines } from "./notes";
 import {
@@ -377,6 +387,27 @@ function mediaColor(media: Media): string {
   return /stroke="([^"]+)"/.exec(MEDIA_STYLES[media])?.[1] ?? THEME.textMuted;
 }
 
+/** 線の色。見た目(SPEC 4.3)に色を書いていればその色、無ければ media の色 */
+function lookColor(media: Media, look: LinkLook): string {
+  return look.color === undefined ? mediaColor(media) : linkColorValue(look.color);
+}
+
+/**
+ * 線の太さ・色・種類の属性。見た目(SPEC 4.3)を書いていなければ media のまま(今までと同じ書き方)。
+ * まとめた線は太くする
+ */
+function strokeAttrs(media: Media, look: LinkLook = {}, merged = false): string {
+  const width = n(linkWidthPx(look.width, merged));
+  if (!hasLook(look)) return `stroke-width="${width}" ${MEDIA_STYLES[media]}`;
+  const line = look.line ?? mediaLine(media);
+  const dash = LINE_DASHES[line];
+  return (
+    `stroke-width="${width}" stroke="${lookColor(media, look)}"` +
+    (dash ? ` stroke-dasharray="${dash}"` : "") +
+    (line === "dotted" ? ' stroke-linecap="round"' : "")
+  );
+}
+
 /** ブリッジとホストの間の線(SPEC 7.3) */
 interface Uplink {
   id: string;
@@ -613,7 +644,8 @@ export function renderSvg(
     points: Point[];
     tags: { a?: Point; b?: Point };
     media: Media;
-    width: number;
+    look: LinkLook;
+    merged: boolean;
   }[] = [];
   const jumpGroups = new Map<string, { labels: (string | undefined)[]; merged: number }>();
   for (const { link, a, b, na, nb, bundle, members } of items) {
@@ -715,9 +747,11 @@ export function renderSvg(
           b: nb,
           points: jumpLine,
           tags,
-          // まとめた線は太くする。線の種類が混ざっていれば、銅線と同じ灰色の実線
+          // まとめた線は太くする。線の種類が混ざっていれば、銅線と同じ灰色の実線。
+          // 見た目は、まとめた線すべてで同じ項目だけを使う
           media: medias.size === 1 ? [...medias][0] : "copper",
-          width: merged ? 4 : 2,
+          look: commonLook(members.map((m) => lookOf(m.link))),
+          merged,
         });
         const pair = key ?? "";
         const group = jumpGroups.get(pair) ?? { labels: [], merged: 1 };
@@ -735,7 +769,8 @@ export function renderSvg(
       // まとめた線は太くする。線の種類が混ざっていれば、銅線と同じ灰色の実線
       const medias = new Set(members.map((m) => linkMedia(m.link, t, catalog)));
       const media = medias.size === 1 ? [...medias][0] : "copper";
-      lines.push(`<path d="${path}" fill="none" stroke-width="4" ${MEDIA_STYLES[media]}/>`);
+      const look = commonLook(members.map((m) => lookOf(m.link)));
+      lines.push(`<path d="${path}" fill="none" ${strokeAttrs(media, look, true)}/>`);
       const text = mergeBadge(
         members.map((m) =>
           bundleKey(m.bundle) === undefined ? undefined : bundleName(m.bundle, show),
@@ -748,7 +783,7 @@ export function renderSvg(
       continue;
     }
     lines.push(
-      `<path d="${path}" fill="none" stroke-width="2" ${MEDIA_STYLES[linkMedia(link, t, catalog)]}/>`,
+      `<path d="${path}" fill="none" ${strokeAttrs(linkMedia(link, t, catalog), lookOf(link))}/>`,
     );
     // 線の真ん中に、リンクID(表示するとき)とリンクのラベルを縦に並べる(ID が上)
     const linkId = options.showLinkIds ? link.linkId : undefined;
@@ -802,13 +837,13 @@ export function renderSvg(
     const links = fanItems.flatMap((item) => item.members);
     const medias = new Set(links.map((m) => linkMedia(m.link, t, catalog)));
     const media = medias.size === 1 ? [...medias][0] : "copper";
-    const color = mediaColor(media);
+    // 幹の見た目は、幹にまとめた線すべてで同じ項目だけを使う(太さは 1 本ずつの線と同じ)
+    const look = commonLook(links.map((m) => lookOf(m.link)));
+    const color = lookColor(media, look);
     for (const part of [shape.trunk, shape.bus]) {
       if (!part) continue;
       for (const p of part) bounds.add(p.x, p.y, p.x, p.y);
-      lines.push(
-        `<path d="${polylinePath(part, n)}" fill="none" stroke-width="2" ${MEDIA_STYLES[media]}/>`,
-      );
+      lines.push(`<path d="${polylinePath(part, n)}" fill="none" ${strokeAttrs(media, look)}/>`);
     }
     for (const dot of shape.dots) {
       lines.push(`<circle cx="${n(dot.x)}" cy="${n(dot.y)}" r="3.5" fill="${color}"/>`);
@@ -857,20 +892,23 @@ export function renderSvg(
     return jumpTagLines(nodeName(partner), group?.labels ?? [], group?.merged);
   };
   const jumps = jumpLayout(jumpLines, (node, partner) => jumpTagSize(tagLines(node, partner)));
-  for (const { id, media, width } of jumpItems) {
+  for (const { id, media, look, merged } of jumpItems) {
     for (const part of Object.values(jumps.stubs.get(id) ?? {})) {
       for (const p of part) bounds.add(p.x, p.y, p.x, p.y);
       lines.push(
-        `<path d="${polylinePath(part, n)}" fill="none" stroke-width="${width}" ${MEDIA_STYLES[media]}/>`,
+        `<path d="${polylinePath(part, n)}" fill="none" ${strokeAttrs(media, look, merged)}/>`,
       );
     }
   }
-  const jumpMedia = new Map(jumpItems.map(({ id, media }) => [id, media]));
+  // 札の枠は、札にまとめた線の色(線の種類が混ざっていれば銅線の色。色は、すべての線で同じときだけ)
+  const jumpById = new Map(jumpItems.map((item) => [item.id, item]));
   for (const tag of jumps.tags) {
     const text = tagLines(tag.node, tag.partner);
-    const medias = new Set(tag.lines.map((id) => jumpMedia.get(id) ?? "copper"));
+    const members = tag.lines.flatMap((id) => jumpById.get(id) ?? []);
+    const medias = new Set(members.map((item) => item.media));
     const media = medias.size === 1 ? [...medias][0] : "copper";
-    linkLabels.push(jumpTagSvg(tag.at, text, mediaColor(media), bounds));
+    const look = commonLook(members.map((item) => item.look));
+    linkLabels.push(jumpTagSvg(tag.at, text, lookColor(media, look), bounds));
     obstacles.push({ center: tag.at, ...jumpTagSize(text) });
   }
 

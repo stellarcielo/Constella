@@ -1,7 +1,8 @@
 // リンクの線(SPEC 7.3)。デバイスのアイコンの中心同士を直線で結ぶ(フローティングエッジ)。
 // 曲げる点があれば、その点を順に通る折れ線にする(点のつまみは BendHandles が出す)。
 // 直角の線の図では、曲げていない線は自動の道筋(routes.ts)にする。
-// 中央にリンクのラベル(「リンクID」の表示のときは、その上にリンクID)を出し、同じ 2 台の間の複数リンクは平行にずらす。線の色と種類は media で決まる(Canvas.css)。
+// 中央にリンクのラベル(「リンクID」の表示のときは、その上にリンクID)を出し、同じ 2 台の間の複数リンクは平行にずらす。
+// 線の見た目(色・太さ・種類。SPEC 4.3)を書いていれば、media から決まる見た目の代わりに使う(Canvas.css)。線の色と種類は media で決まる(Canvas.css)。
 // まとめ表示(SPEC 7.3)では、同じ 2 台の間の 2 本以上の線を太い 1 本にして、中央に本数(×4)を出す。
 // 幹にまとめた線は、枝だけを描く(幹と横の線は FanTrunks がまとめて描く)。
 // 飛び先表示の線は描かない(両端と札は、IF 名ラベルの位置に合わせて JumpLinks が描く)。
@@ -15,13 +16,14 @@ import {
   type EdgeProps,
   useInternalNode,
 } from "@xyflow/react";
-import type { HTMLAttributes, MouseEvent, ReactNode } from "react";
+import type { CSSProperties, HTMLAttributes, MouseEvent, ReactNode } from "react";
 import {
   type BundleEnds,
   bundleName,
   expandIfName,
   type InterfaceInfo,
   type JumpTags,
+  type LinkLook,
   type Media,
   mergeBadge,
   type Point,
@@ -31,12 +33,15 @@ import {
 } from "../../core";
 import { useUi } from "../../store";
 import { type EdgeBends, iconCenter, liveBends } from "./geometry";
+import { lookVars } from "./linkLook";
 import { openLinksMenu, selectLinks } from "./merged";
 import type { CanvasNode } from "./nodes";
 import { linkLine, useRoutes } from "./routes";
 
 export type LinkEdgeData = {
   media: Media;
+  /** 線の見た目(SPEC 4.3。書いた項目だけ。まとめた線は、すべての線で同じ項目だけ) */
+  look?: LinkLook;
   /** 両端の IF 名(短い形) */
   aName: string;
   bName: string;
@@ -106,7 +111,12 @@ export function LinkEdge({ id, source, target, data, selected }: EdgeProps<LinkE
 
   return (
     <>
-      <BaseEdge id={id} path={path} interactionWidth={14} />
+      <BaseEdge
+        id={id}
+        path={path}
+        interactionWidth={14}
+        style={lookVars(data.look, data.merge !== undefined)}
+      />
       {data.merge && (
         <EdgeLabelRenderer>
           <Label
@@ -141,22 +151,27 @@ export function LinkEdge({ id, source, target, data, selected }: EdgeProps<LinkE
   );
 }
 
-/** at を中心にして置くラベル(IF 名ラベルは EndLabels が使う。ドラッグなどの操作も渡せる) */
+/**
+ * at を中心にして置くラベル(IF 名ラベルは EndLabels が使う。ドラッグなどの操作も渡せる)。
+ * style は位置のほかに足すもの(飛び先表示の札の、線の色の変数など)
+ */
 export function Label({
   at,
   className,
   children,
+  style,
   ...props
 }: {
   at: Point;
   className: string;
   children: ReactNode;
+  style?: CSSProperties;
 } & Omit<HTMLAttributes<HTMLDivElement>, "className" | "style" | "children">) {
   return (
     <div
       {...props}
       className={className}
-      style={{ transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}
+      style={{ ...style, transform: `translate(-50%, -50%) translate(${at.x}px, ${at.y}px)` }}
     >
       {children}
     </div>

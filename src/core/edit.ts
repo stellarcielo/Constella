@@ -365,7 +365,9 @@ export function updateInterface(
   else if (!existing) device.interfaces.set(name, info);
 }
 
-export type LinkChanges = Partial<Pick<Link, "media" | "label" | "linkId">>;
+export type LinkChanges = Partial<
+  Pick<Link, "media" | "label" | "linkId" | "color" | "width" | "line">
+>;
 
 export function updateLink(t: Topology, linkId: string, changes: LinkChanges): void {
   const link = t.links.find((l) => l.id === linkId);
@@ -373,6 +375,11 @@ export function updateLink(t: Topology, linkId: string, changes: LinkChanges): v
   applyChanges(link, changes);
   // リンクID は YAML では id に書く(読めなかった値は extra の id に残っている)
   if ("linkId" in changes) Reflect.deleteProperty(link.extra, "id");
+}
+
+/** 選んだリンクすべてを同じだけ変える(線の見た目をまとめて変えるとき。SPEC 7.3) */
+export function updateLinks(t: Topology, ids: Iterable<string>, changes: LinkChanges): void {
+  for (const id of ids) updateLink(t, id, changes);
 }
 
 /**

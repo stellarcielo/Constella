@@ -67,6 +67,25 @@ export type Routing = (typeof ROUTINGS)[number];
 export const GROUP_KINDS = ["site", "rack", "vlan", "subnet", "as", "cluster", "custom"] as const;
 export type GroupKind = (typeof GROUP_KINDS)[number];
 
+/** リンクの線の決まった色(SPEC 4.3 の links の color)。YAML には名前で書く */
+export const LINK_COLORS = [
+  "red",
+  "orange",
+  "yellow",
+  "green",
+  "blue",
+  "purple",
+  "pink",
+  "gray",
+] as const;
+export type LinkColorName = (typeof LINK_COLORS)[number];
+/** リンクの線の太さ(SPEC 4.3 の links の width) */
+export const LINK_WIDTHS = ["thin", "normal", "thick"] as const;
+export type LinkWidth = (typeof LINK_WIDTHS)[number];
+/** リンクの線の種類(SPEC 4.3 の links の line) */
+export const LINE_STYLES = ["solid", "dashed", "dotted"] as const;
+export type LineStyle = (typeof LINE_STYLES)[number];
+
 /** テキストの字の大きさ(SPEC 4.3 の notes) */
 export const NOTE_SIZES = ["small", "medium", "large"] as const;
 export type NoteSize = (typeof NOTE_SIZES)[number];
@@ -203,6 +222,12 @@ export interface Link {
   b?: Endpoint;
   media?: Media;
   label?: string;
+  /** 線の色(決まった色の名前か #rrggbb。SPEC 4.3)。無ければ media から決める */
+  color?: string;
+  /** 線の太さ(SPEC 4.3)。無ければふつう */
+  width?: LinkWidth;
+  /** 線の種類(SPEC 4.3)。無ければ media から決める */
+  line?: LineStyle;
   extra: Extra;
 }
 

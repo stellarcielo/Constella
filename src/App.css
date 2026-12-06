@@ -11,6 +11,16 @@
   --media-fiber: #e8822a;
   --media-dac: #3d7be0;
 
+  /* リンクの線の決まった色(SPEC 4.3 の color。core/linkStyle.ts の LINK_COLOR_VALUES と合わせる) */
+  --link-red: #d1242f;
+  --link-orange: #e16f24;
+  --link-yellow: #bf8700;
+  --link-green: #1a7f37;
+  --link-blue: #0969da;
+  --link-purple: #8250df;
+  --link-pink: #bf3989;
+  --link-gray: #6e7781;
+
   /* YAML エディタ */
   --yaml-key: #0550ae;
   --yaml-string: #0a3069;
@@ -72,6 +82,15 @@
     --media-copper: #7d8590;
     --media-fiber: #f0883e;
     --media-dac: #58a6ff;
+
+    --link-red: #ff7b72;
+    --link-orange: #ffa657;
+    --link-yellow: #e3b341;
+    --link-green: #3fb950;
+    --link-blue: #58a6ff;
+    --link-purple: #bc8cff;
+    --link-pink: #f778ba;
+    --link-gray: #8b949e;
 
     --yaml-key: #79c0ff;
     --yaml-string: #a5d6ff;

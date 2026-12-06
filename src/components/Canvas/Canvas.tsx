@@ -46,6 +46,7 @@ import {
   bridgeIpLines,
   bridgeKey,
   clusterIpText,
+  commonLook,
   type Endpoint,
   endpointNodeId,
   findHostBridge,
@@ -57,6 +58,7 @@ import {
   type IssueTarget,
   interfaceInfo,
   linkMedia,
+  lookOf,
   mergeLinkGroups,
   type ModelCatalog,
   groupBundles,
@@ -93,6 +95,7 @@ import { GroupFrames } from "./GroupFrames";
 import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH, DeviceNode, type DeviceNodeType } from "./DeviceNode";
 import { iconCenter } from "./geometry";
 import { LinkEdge, type LinkEdgeType } from "./LinkEdge";
+import { lookClasses } from "./linkLook";
 import { linksOfEdge, mergedEdgeId } from "./merged";
 import { type CanvasEdge, type CanvasNode, noteNodeId, noteUidOf } from "./nodes";
 import { NoteNode, type NoteNodeType } from "./NoteNode";
@@ -778,14 +781,22 @@ function buildEdges(
         undefined,
       );
       const sideOf = (m: (typeof members)[number], node: string) => (m.na === node ? m.a : m.b);
+      // 線の見た目(SPEC 4.3)は、まとめた線すべてで同じ項目だけを使う
+      const look = commonLook(members.map((m) => lookOf(m.link)));
       return {
         id: mergedEdgeId(link.id),
         type: "link",
         source: na,
         target: nb,
-        className: `media-${media} merged${problem ? ` problem-${problem}` : ""}`,
+        className: [
+          `media-${media}`,
+          "merged",
+          ...lookClasses(look),
+          ...(problem ? [`problem-${problem}`] : []),
+        ].join(" "),
         data: {
           media,
+          look,
           aName: a.iface,
           bName: b.iface,
           slotIndex: slot.index,
@@ -809,14 +820,20 @@ function buildEdges(
     const problem = problems.get(link.id);
     const aInfo = interfaceInfo(t.devices.get(a.device), a.iface);
     const bInfo = interfaceInfo(t.devices.get(b.device), b.iface);
+    const look = lookOf(link);
     return {
       id: link.id,
       type: "link",
       source: na,
       target: nb,
-      className: problem ? `media-${media} problem-${problem}` : `media-${media}`,
+      className: [
+        `media-${media}`,
+        ...lookClasses(look),
+        ...(problem ? [`problem-${problem}`] : []),
+      ].join(" "),
       data: {
         media,
+        look,
         aName: a.iface,
         bName: b.iface,
         aInfo,

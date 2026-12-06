@@ -336,6 +336,19 @@
         "label": {
           "description": "リンクの中央に表示する文字",
           "type": ["string", "number", "boolean"]
+        },
+        "color": {
+          "description": "線の色。red / orange / yellow / green / blue / purple / pink / gray か、#rrggbb。書かなければ media から決める",
+          "type": "string",
+          "pattern": "^(red|orange|yellow|green|blue|purple|pink|gray|#[0-9a-fA-F]{6})$"
+        },
+        "width": {
+          "description": "線の太さ。書かなければ normal",
+          "enum": ["thin", "normal", "thick"]
+        },
+        "line": {
+          "description": "線の種類(solid = 実線、dashed = 破線、dotted = 点線)。書かなければ media から決める(無線は破線、仮想は点線)",
+          "enum": ["solid", "dashed", "dotted"]
         }
       }
     },

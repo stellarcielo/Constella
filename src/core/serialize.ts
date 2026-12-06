@@ -874,6 +874,9 @@ function linkFields(link: Link): Fields {
     ["a", link.a && endpointToString(link.a)],
     ["b", link.b && endpointToString(link.b)],
     ["media", link.media],
+    ["color", link.color],
+    ["width", link.width],
+    ["line", link.line],
     ["label", link.label],
   ];
 }

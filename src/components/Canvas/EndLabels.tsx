@@ -28,6 +28,7 @@ import {
   bundleName,
   type BundleObstacle,
   bundleRings,
+  commonLook,
   endLabelOffset,
   estimateLabelSize,
   estimateNameWidth,
@@ -49,6 +50,7 @@ import {
   type LabelOffset,
   labelKey,
   lineObstacles,
+  type LinkLook,
   type Media,
   mergeBadge,
   nameDetails,
@@ -68,6 +70,7 @@ import { type FanTrunk, FanTrunks } from "./FanTrunks";
 import { iconCenter, liveBends } from "./geometry";
 import { type JumpDrag, type JumpStub, type JumpTagItem, JumpLinks } from "./JumpLinks";
 import { Label } from "./LinkEdge";
+import { lookClasses, lookVars } from "./linkLook";
 import { linksOfEdge, openLinksMenu, selectLinks } from "./merged";
 import type { CanvasEdge, CanvasNode } from "./nodes";
 import { linkLine, useRoutes } from "./routes";
@@ -111,6 +114,8 @@ interface JumpInfo {
   label?: string;
   /** リンクID(「リンクID」の表示のとき、札に添える) */
   linkId?: string;
+  /** 線の見た目(SPEC 4.3) */
+  look: LinkLook;
   /** まとめた線の本数(まとめていなければ 1) */
   merged: number;
 }
@@ -278,6 +283,7 @@ export function EndLabels() {
             problem: /problem-(\w+)/.exec(edge.className ?? "")?.[1],
             label: data.label,
             linkId: view.showLinkIds ? data.linkId : undefined,
+            look: data.look ?? {},
             merged: data.merge?.links.length ?? 1,
           }
         : undefined;
@@ -364,7 +370,9 @@ export function EndLabels() {
       const shared = edge.selected ? routing?.routes.get(edge.id)?.fan?.shared : undefined;
       return shared ? [shared] : [];
     });
-    fans.push({ shape, links, media, highlights });
+    // 幹の見た目(SPEC 4.3)は、幹にまとめた線すべてで同じ項目だけを使う
+    const look = commonLook(members.map(({ data }) => data.look ?? {}));
+    fans.push({ shape, links, media, look, highlights });
     const hub = getInternalNode(shape.node);
     const names = members.flatMap(({ edge, data }) => {
       const atSource = edge.source === shape.node;
@@ -572,6 +580,7 @@ function jumpParts(
     return {
       id: item.id,
       className: jump.className,
+      style: lookVars(jump.look, jump.merged > 1),
       selected: item.selected,
       links: jump.links,
       parts: parts ? [parts.a, parts.b] : [],
@@ -589,6 +598,8 @@ function jumpParts(
         ? "warning"
         : undefined;
     const other = tagOf(tag.partner, tag.node);
+    // 札の枠は、札にまとめた線すべてで同じ色(SPEC 4.3)のときだけ、その色にする
+    const look = commonLook(members.map(({ jump }) => jump.look));
     const first = members[0];
     const center =
       first.item.line.a.node === tag.node ? first.jump.centers.a : first.jump.centers.b;
@@ -600,7 +611,12 @@ function jumpParts(
       moved: tag.moved,
       at: tag.at,
       lines: tagLines(tag.node, tag.partner),
-      className: `media-${media}${problem ? ` problem-${problem}` : ""}`,
+      className: [
+        `media-${media}`,
+        ...lookClasses({ color: look.color }),
+        ...(problem ? [`problem-${problem}`] : []),
+      ].join(" "),
+      style: lookVars({ color: look.color }),
       selected: members.some(({ item }) => item.selected),
       links: members.flatMap(({ jump }) => jump.links),
       target: other?.at ?? tag.at,

@@ -290,13 +290,13 @@ devices:
 links:
   - a: r:a
     b: s:b
-    color: red
+    cable: cat6
 `);
     expect(codes(issues)).toEqual(["unknown-key", "unknown-key", "unknown-key"]);
     expect(issues.every((i) => i.severity === "warning")).toBe(true);
     expect(topology.extra).toEqual({ owner: "me" });
     expect(topology.devices.get("rt1")?.extra).toEqual({ vendor: "acme" });
-    expect(topology.links[0].extra).toEqual({ color: "red" });
+    expect(topology.links[0].extra).toEqual({ cable: "cat6" });
   });
 
   it("不正な値はエラーにして値を残す", () => {

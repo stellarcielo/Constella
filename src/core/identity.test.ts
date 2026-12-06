@@ -59,7 +59,7 @@ describe("adoptIdentity", () => {
   });
 
   it("リンクの問題も引き継いだ ID に付け替える", () => {
-    const text = "constella: 1\nlinks:\n  - a: x:1\n    b: y:1\n    color: red\n";
+    const text = "constella: 1\nlinks:\n  - a: x:1\n    b: y:1\n    cable: cat6\n";
     const prev = parse(text).topology;
     const next = adoptIdentity(prev, parse(text));
     expect(next.issues[0].target).toEqual({ kind: "link", id: prev.links[0].id });
