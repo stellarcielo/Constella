@@ -1,7 +1,7 @@
 // Tauri(デスクトップアプリ)版。ファイルは公式プラグイン dialog / fs で扱う。
 // ファイル選択画面で選んだパスは、その場で fs の読み書きの許可範囲に加わる(再起動すると消える)。
 
-import { Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
+import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -21,9 +21,12 @@ import {
   basename,
   type ImageFormat,
   type MenuCommands,
+  type MenuLayer,
+  type MenuViewOption,
   type OpenFileKind,
   type Platform,
   type RecentFileItem,
+  type ViewMenuState,
 } from "./types";
 
 const FILTERS = [{ name: "Constella トポロジ(YAML)", extensions: ["yaml", "yml"] }];
@@ -51,6 +54,42 @@ const isModelFile = (name: string) => /\.ya?ml$/i.test(name);
 /** アイコンの画像のフォルダ(SPEC 5.2)。ユーザーモデルのフォルダと並ぶ Constella/icons */
 async function iconsDir(): Promise<string> {
   return join(await dataDir(), "Constella", "icons");
+}
+
+// 「表示」メニューのチェックの付く項目(setupMenu で作り、setViewMenu でチェックを合わせる)。
+// メニューを作り終える前に届いたチェックは覚えておき、作り終えたら合わせる
+const VIEW_OPTION_LABELS: Record<MenuViewOption, string> = {
+  showYaml: "YAML エディタ",
+  showGroups: "グループの枠",
+  showGuests: "ゲスト(VM・コンテナ)",
+  mergeLinks: "線をまとめる",
+  showLinkIds: "リンクID",
+  showIfLabels: "IF 名",
+  longIfNames: "長い名前",
+  showTransceiver: "トランシーバ",
+  showIp: "IP",
+  showVlan: "VLAN",
+};
+/** 「表示」メニューで、区切りの線で分ける表示オプションのまとまり */
+const VIEW_OPTION_GROUPS: MenuViewOption[][] = [
+  ["showYaml"],
+  ["showGroups", "showGuests"],
+  ["mergeLinks", "showLinkIds"],
+  ["showIfLabels", "longIfNames", "showTransceiver", "showIp", "showVlan"],
+];
+let viewItems:
+  | { layers: Map<MenuLayer, CheckMenuItem>; options: Map<MenuViewOption, CheckMenuItem> }
+  | undefined;
+let viewState: ViewMenuState | undefined;
+
+async function applyViewMenu(): Promise<void> {
+  const items = viewItems;
+  const state = viewState;
+  if (!items || !state) return;
+  for (const [layer, item] of items.layers) await item.setChecked(state.layer === layer);
+  for (const [option, item] of items.options) await item.setChecked(state.options[option]);
+  // 長い名前は、IF 名を出している間だけ選べる(ツールバーと同じ)
+  await items.options.get("longIfNames")?.setEnabled(state.options.showIfLabels);
 }
 
 // メニューの「最近使った項目を開く」(setupMenu で作り、setRecentFiles で中身を入れ替える)
@@ -263,18 +302,46 @@ export const tauriPlatform: Platform = {
         await command("グループを解除", "CmdOrCtrl+Shift+G", commands.ungroup),
       ],
     });
+    // 表示レイヤー(フェーズ3-3)。ラベルの行とグループの枠をまとめて切り替える。今のレイヤーにチェックを付ける
+    const layers = new Map<MenuLayer, CheckMenuItem>();
+    const layer = async (value: MenuLayer, text: string, accelerator: string) => {
+      const item = await CheckMenuItem.new({
+        text,
+        accelerator,
+        checked: false,
+        action: () => commands.showLayer(value),
+      });
+      layers.set(value, item);
+      return item;
+    };
+    // ツールバーの YAML と表示の項目(SPEC 6 章)。入っているものにチェックを付ける
+    const options = new Map<MenuViewOption, CheckMenuItem>();
+    const optionGroups = [];
+    for (const group of VIEW_OPTION_GROUPS) {
+      optionGroups.push(await separator());
+      for (const option of group) {
+        const item = await CheckMenuItem.new({
+          text: VIEW_OPTION_LABELS[option],
+          checked: false,
+          action: () => commands.toggleView(option),
+        });
+        options.set(option, item);
+        optionGroups.push(item);
+      }
+    }
     const view = await Submenu.new({
       text: "表示",
       items: [
-        // 表示レイヤー(フェーズ3-3)。ラベルの行とグループの枠をまとめて切り替える
-        await command("すべてのレイヤー", "CmdOrCtrl+0", () => commands.showLayer("all")),
-        await command("L1(物理)", "CmdOrCtrl+1", () => commands.showLayer("l1")),
-        await command("L2(データリンク)", "CmdOrCtrl+2", () => commands.showLayer("l2")),
-        await command("L3(ネットワーク)", "CmdOrCtrl+3", () => commands.showLayer("l3")),
+        await layer("all", "すべてのレイヤー", "CmdOrCtrl+0"),
+        await layer("l1", "L1(物理)", "CmdOrCtrl+1"),
+        await layer("l2", "L2(データリンク)", "CmdOrCtrl+2"),
+        await layer("l3", "L3(ネットワーク)", "CmdOrCtrl+3"),
+        ...optionGroups,
         await separator(),
         await PredefinedMenuItem.new({ item: "Fullscreen", text: "フルスクリーンにする" }),
       ],
     });
+    viewItems = { layers, options };
     const windowMenu = await Submenu.new({
       text: "ウインドウ",
       items: [
@@ -294,10 +361,16 @@ export const tauriPlatform: Platform = {
     await windowMenu.setAsWindowsMenuForNSApp();
     await help.setAsHelpMenuForNSApp();
     await refreshRecentMenu();
+    await applyViewMenu();
   },
 
   setRecentFiles(files) {
     recentFiles = files;
     return refreshRecentMenu();
+  },
+
+  setViewMenu(state) {
+    viewState = state;
+    return applyViewMenu();
   },
 };

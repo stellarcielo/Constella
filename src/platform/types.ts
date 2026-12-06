@@ -22,6 +22,8 @@ export interface MenuCommands {
   clearRecent(): void;
   /** 表示レイヤーを選ぶ(「表示」メニュー。フェーズ3-3) */
   showLayer(layer: MenuLayer): void;
+  /** 表示オプションを切り替える(「表示」メニュー。ツールバーの表示の項目と同じ) */
+  toggleView(option: MenuViewOption): void;
   /** モデルの管理画面を開く(SPEC 5.5) */
   openModelManager(): void;
   /** 選んでいる機器でグループを作る・選んでいるグループを解除する(「編集」メニュー。SPEC 7.5) */
@@ -31,6 +33,27 @@ export interface MenuCommands {
 
 /** 「表示」メニューで選べる表示レイヤー */
 export type MenuLayer = "all" | "l1" | "l2" | "l3";
+
+/** 「表示」メニューで切り替える表示オプション(ツールバーの YAML と、表示の項目) */
+export const MENU_VIEW_OPTIONS = [
+  "showYaml",
+  "showGroups",
+  "showGuests",
+  "mergeLinks",
+  "showLinkIds",
+  "showIfLabels",
+  "longIfNames",
+  "showTransceiver",
+  "showIp",
+  "showVlan",
+] as const;
+export type MenuViewOption = (typeof MENU_VIEW_OPTIONS)[number];
+
+/** 「表示」メニューのチェック。layer は今の表示レイヤー(どれにも当たらなければ undefined) */
+export interface ViewMenuState {
+  layer: MenuLayer | undefined;
+  options: Record<MenuViewOption, boolean>;
+}
 
 /** メニューの「最近使った項目を開く」に出すファイル */
 export interface RecentFileItem {
@@ -91,6 +114,8 @@ export interface Platform {
   setupMenu(commands: MenuCommands): Promise<void>;
   /** メニューの「最近使った項目を開く」の中身を入れ替える(新しく使った順) */
   setRecentFiles(files: RecentFileItem[]): Promise<void>;
+  /** 「表示」メニューのチェックを、今の表示に合わせる */
+  setViewMenu(state: ViewMenuState): Promise<void>;
 }
 
 /** パスの最後の部分(ファイル名) */

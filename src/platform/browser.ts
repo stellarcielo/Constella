@@ -168,4 +168,6 @@ export const browserPlatform: Platform = {
   async setupMenu() {},
 
   async setRecentFiles() {},
+
+  async setViewMenu() {},
 };

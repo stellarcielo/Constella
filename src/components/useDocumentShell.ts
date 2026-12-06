@@ -1,14 +1,22 @@
-// 文書まわりのアプリ全体の処理: ウィンドウタイトル、メニューバー(最近使った項目を含む)、
+// 文書まわりのアプリ全体の処理: ウィンドウタイトル、メニューバー(最近使った項目と、「表示」メニューのチェックを含む)、
 // 閉じる前の確認、メニューバーが無い環境(ブラウザ)での保存などのショートカット。
 
 import { useEffect } from "react";
 import { documentName, editCommands, exportCommands, fileCommands } from "../commands";
 import { platform } from "../platform";
 import { openModelManager } from "./ModelManager/managerStore";
-import { recentFilesStore, topologyStore, uiStore, useTopology, VIEW_LAYERS } from "../store";
+import {
+  recentFilesStore,
+  topologyStore,
+  uiStore,
+  useTopology,
+  VIEW_LAYERS,
+  type ViewOptions,
+} from "../store";
 import { recentLabels } from "../store/recentFiles";
 import { keyPlace } from "./editKeys";
 import { runGroupShortcut } from "./shortcuts";
+import { toggledView, viewMenuState } from "./viewMenu";
 
 export function useDocumentShell(): void {
   const filePath = useTopology((s) => s.filePath);
@@ -34,6 +42,10 @@ export function useDocumentShell(): void {
       openRecent: (path) => void fileCommands.openRecent(path),
       clearRecent: () => recentFilesStore.getState().clear(),
       showLayer: (layer) => uiStore.getState().setLayer(layer),
+      toggleView: (option) => {
+        const { view, setView } = uiStore.getState();
+        setView(toggledView(view, option));
+      },
       openModelManager,
       group: () => runGroupShortcut(false, document.activeElement),
       ungroup: () => runGroupShortcut(true, document.activeElement),
@@ -41,6 +53,15 @@ export function useDocumentShell(): void {
     return platform.guardClose({
       isDirty: () => topologyStore.getState().dirty,
       confirm: fileCommands.confirmClose,
+    });
+  }, []);
+
+  // 「表示」メニューのチェックを、表示が変わるたびに合わせる(ツールバーで切り替えたときも)
+  useEffect(() => {
+    const update = (view: ViewOptions) => void platform.setViewMenu(viewMenuState(view));
+    update(uiStore.getState().view);
+    return uiStore.subscribe((state, prev) => {
+      if (state.view !== prev.view) update(state.view);
     });
   }, []);
 
