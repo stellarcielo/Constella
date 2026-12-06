@@ -1,6 +1,7 @@
 // 上端のツールバー。ボタンは各機能のタスクで追加する(SPEC 6章)。
 
 import { fileCommands } from "../../commands";
+import { hasMovedJumpTags } from "../../core";
 import {
   currentLayer,
   LAYER_LABELS,
@@ -32,7 +33,10 @@ const MODES: { mode: Mode; label: string; title: string }[] = [
 export function Toolbar() {
   const current = useUi((s) => s.mode);
   const view = useUi((s) => s.view);
-  const labelsMoved = useTopology((s) => s.topology.labelLayout.size > 0);
+  // 手で動かした IF 名ラベルか、飛び先表示の札があれば戻せる
+  const labelsMoved = useTopology(
+    (s) => s.topology.labelLayout.size > 0 || hasMovedJumpTags(s.topology),
+  );
   const orthogonal = useTopology((s) => s.topology.routing === "orthogonal");
   return (
     <header className="toolbar">
@@ -75,7 +79,7 @@ export function Toolbar() {
         <button
           type="button"
           className="toolbar-button"
-          title="手で動かした IF 名ラベルを、すべて自動の位置に戻す(⌘Z で戻せます)"
+          title="手で動かした IF 名ラベルと飛び先表示の札を、すべて自動の位置に戻す(⌘Z で戻せます)"
           disabled={!labelsMoved}
           onClick={() => topologyStore.getState().resetLabels()}
         >

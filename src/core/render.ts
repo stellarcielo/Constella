@@ -59,8 +59,11 @@ import {
   JUMP_TAG_FONT,
   JUMP_TAG_LINE,
   type JumpLine,
+  jumpLabelSlots,
   jumpLayout,
+  jumpPoints,
   jumpReach,
+  jumpTagCenters,
   jumpTagLines,
   jumpTagSize,
 } from "./jumps";
@@ -605,6 +608,7 @@ export function renderSvg(
     a: string;
     b: string;
     points: Point[];
+    tags: { a?: Point; b?: Point };
     media: Media;
     width: number;
   }[] = [];
@@ -677,6 +681,14 @@ export function renderSvg(
       if (inBundle !== undefined) {
         bundleLines.push({ id: link.id, bundle: inBundle, name: bundleName(bundle, show), points });
       }
+      // 飛び先表示の線で札を動かした端は、アイコンから札へまっすぐ向かう線にして、ラベルもそれに沿って置く
+      const tags = jump
+        ? jumpTagCenters(t.jumps.get(key ?? ""), { node: na, center: ca }, { node: nb, center: cb })
+        : {};
+      const moved = tags.a !== undefined || tags.b !== undefined;
+      const jumpLine = moved
+        ? jumpPoints(points, { a: ca, b: cb }, tags, slotOffset(slot))
+        : points;
       labeled.push({
         line: {
           // まとめた線の端のラベルは、手で動かせない(1 本ずつのラベルの位置は使わない)
@@ -685,8 +697,8 @@ export function renderSvg(
           slot,
           reversed,
           via,
-          ...(orthogonal || fan ? { points } : {}),
-          ...(route?.ends ? { ends: route.ends } : {}),
+          ...(orthogonal || fan || moved ? { points: jumpLine } : {}),
+          ...(route?.ends ? { ends: jumpLabelSlots(route.ends, tags, slot) ?? route.ends } : {}),
         },
         a: aLabel,
         b: bLabel,
@@ -698,7 +710,8 @@ export function renderSvg(
           id: link.id,
           a: na,
           b: nb,
-          points,
+          points: jumpLine,
+          tags,
           // まとめた線は太くする。線の種類が混ざっていれば、銅線と同じ灰色の実線
           media: medias.size === 1 ? [...medias][0] : "copper",
           width: merged ? 4 : 2,
@@ -807,13 +820,14 @@ export function renderSvg(
   });
 
   // 飛び先表示の線(SPEC 7.3)。両端を IF 名ラベルの少し先まで描き、その先に相手の名前の札を出す
-  const jumpLines = jumpItems.map(({ index, id, a, b, points }): JumpLine => {
+  const jumpLines = jumpItems.map(({ index, id, a, b, points, tags }): JumpLine => {
     const { line } = labeled[index];
     return {
       id,
       a,
       b,
       points,
+      tags,
       reach: {
         a: jumpReach(points, line.a, ends[index].a),
         b: jumpReach([...points].reverse(), line.b, ends[index].b),

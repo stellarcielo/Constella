@@ -9,6 +9,7 @@ import {
   isSeq,
   type Node,
   Pair,
+  Scalar,
   type ToStringOptions,
   YAMLMap,
   YAMLSeq,
@@ -26,6 +27,7 @@ import type {
   Group,
   InterfaceInfo,
   Issue,
+  JumpTags,
   Link,
   Meta,
   ModelCatalog,
@@ -440,50 +442,86 @@ class Writer {
   }
 
   /**
-   * layout._jumps(飛び先表示にする線。SPEC 4.3)。項目が無くなれば _jumps ごと消す。
-   * 削除の判定と、デバイスID の変更に合わせたキーの書き換えは、曲げた線の点と同じ。足す項目は最後に並べる
+   * layout._jumps(飛び先表示にする線と、手で動かした札の位置。SPEC 4.3)。項目が無くなれば _jumps ごと消す。
+   * 削除の判定と、デバイスID の変更に合わせたキーの書き換えは、曲げた線の点と同じ。札の位置が変わった項目だけ
+   * 値を書き換える(札を動かしていなければ値は空)。キーだけの配列で書いてあれば、変わったときにマップに書き直す
    */
   private jumpLayout(layout: YAMLMap): void {
     const { jumps } = this.after;
     const pair = layout.items.find((p) => keyText(p.key) === "_jumps");
     const found = pair?.value as Node | null | undefined;
     // 読めない値は、飛び先表示を切り替えるまでそのまま残す
-    if (jumps.size === 0 && !isSeq(found)) return;
-    let seq: YAMLSeq;
-    if (isSeq(found)) seq = found;
-    else {
-      seq = new YAMLSeq();
-      seq.flow = true;
-      if (pair) pair.value = seq;
-      else layout.items.push(new Pair(this.doc.createNode("_jumps"), seq));
+    if (jumps.size === 0 && !isMap(found) && !isSeq(found)) return;
+    const before = this.before.jumps;
+    if (
+      isSeq(found) &&
+      jumps.size === before.size &&
+      [...jumps].every(([key, tags]) => sameTags(before.get(key), tags))
+    ) {
+      return;
     }
-    const text = (item: unknown) =>
-      isScalar(item) && typeof item.value === "string" ? item.value : undefined;
-    const after = new Set([...jumps].map(bendKeyNorm));
-    const before = new Set([...this.before.jumps].map(bendKeyNorm));
-    // 読めない項目は残す
-    seq.items = seq.items.filter((item) => {
-      const key = text(item);
-      if (key === undefined) return true;
+    let map: YAMLMap;
+    if (isMap(found)) map = found;
+    else {
+      map = new YAMLMap();
+      if (pair) pair.value = map;
+      else layout.items.push(new Pair(this.doc.createNode("_jumps"), map));
+    }
+    const after = new Set([...jumps.keys()].map(bendKeyNorm));
+    const had = new Set([...before.keys()].map(bendKeyNorm));
+    map.items = map.items.filter((p) => {
+      const key = keyText(p.key);
       const moved = this.bendKeyAfter(key);
-      return (
-        (moved !== undefined && after.has(bendKeyNorm(moved))) || !before.has(bendKeyNorm(key))
-      );
+      return (moved !== undefined && after.has(bendKeyNorm(moved))) || !had.has(bendKeyNorm(key));
     });
-    const byNorm = new Map([...jumps].map((key) => [bendKeyNorm(key), key]));
-    const written = new Set<string>();
-    for (const item of seq.items) {
-      const key = text(item);
-      if (key === undefined || !isScalar(item)) continue;
+    const byNorm = new Map([...jumps.keys()].map((key) => [bendKeyNorm(key), key]));
+    const done = new Set<string>();
+    for (const p of map.items) {
+      const key = keyText(p.key);
       const moved = this.bendKeyAfter(key) ?? key;
       const next = byNorm.get(bendKeyNorm(moved)) ?? moved;
-      written.add(bendKeyNorm(next));
-      if (next !== key) item.value = next;
+      if (next === key || done.has(next)) continue;
+      done.add(next);
+      if (isScalar(p.key)) p.key.value = next;
+      else p.key = this.doc.createNode(next);
     }
-    for (const key of jumps) {
-      if (!written.has(bendKeyNorm(key))) seq.items.push(this.doc.createNode(key));
+    for (const [key, tags] of jumps) {
+      const p = map.items.find((item) => keyText(item.key) === key);
+      const value = p?.value as Node | null | undefined;
+      // 札の位置が変わっていなければ、書き方をそのまま残す
+      const current = value ? (value.toJSON() as unknown) : null;
+      if (p && sameTags(isPlainObject(current) ? current : {}, tags)) continue;
+      const next = this.jumpTagsNode(key, tags);
+      if (p) p.value = next;
+      else map.items.push(new Pair(this.doc.createNode(key), next));
     }
-    if (seq.items.length === 0) layout.items = layout.items.filter((p) => p.value !== seq);
+    if (map.items.length === 0) layout.items = layout.items.filter((p) => p.value !== map);
+  }
+
+  /** 札の位置の値(動かしていなければ空。動かしていれば 1 行のマップ。キーの順に並べる) */
+  private jumpTagsNode(key: string, tags: JumpTags): Node {
+    const ends = Object.keys(tags);
+    if (ends.length === 0) {
+      const empty = new Scalar(null);
+      empty.source = "";
+      return empty;
+    }
+    const order: string[] = parseBendKey(key) ?? [];
+    ends.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    const map = new YAMLMap();
+    map.flow = true;
+    for (const end of ends) {
+      const at = this.newMap(
+        [
+          ["x", tags[end].x],
+          ["y", tags[end].y],
+        ],
+        {},
+      );
+      at.flow = true;
+      map.items.push(new Pair(this.doc.createNode(end), at));
+    }
+    return map;
   }
 
   /** layout._bends(曲げた線の点。SPEC 4.3)。項目が無くなれば _bends ごと消す */
@@ -848,4 +886,18 @@ function scalarEquals(current: unknown, value: unknown): boolean {
 
 function sameJSON(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** 札の位置が同じか(書いた順は問わない) */
+function sameTags(a: JumpTags | undefined, b: JumpTags): boolean {
+  if (!a) return false;
+  const keys = Object.keys(b);
+  return (
+    Object.keys(a).length === keys.length &&
+    keys.every((key) => a[key] !== undefined && a[key].x === b[key].x && a[key].y === b[key].y)
+  );
+}
+
+function isPlainObject(value: unknown): value is JumpTags {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

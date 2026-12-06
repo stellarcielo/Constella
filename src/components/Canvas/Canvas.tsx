@@ -694,8 +694,8 @@ function buildEdges(
       bends: (key !== undefined && t.bends.get(key)) || [],
       sourceAt: nodePosition(t, autoPositions, na),
       targetAt: nodePosition(t, autoPositions, nb),
-      // 飛び先表示の線(SPEC 7.3)。両端だけを描く(EndLabels・JumpLinks)
-      ...(key !== undefined && t.jumps.has(key) ? { jump: true as const } : {}),
+      // 飛び先表示の線(SPEC 7.3)と、手で動かした札の位置。両端だけを描く(EndLabels・JumpLinks)
+      ...(key !== undefined && t.jumps.has(key) ? { jump: t.jumps.get(key) } : {}),
     };
     if (members.length > 1) {
       // まとめた線。線の種類が混ざっていれば、銅線と同じ灰色の実線にする。問題はいちばん重いもの

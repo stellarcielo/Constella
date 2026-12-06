@@ -5,6 +5,7 @@ import {
   bundleProblem,
   endpointNodeId,
   hasBundledLink,
+  hasMovedJumpTags,
   jumpKeysOf,
   labelKey,
   linkBendKey,
@@ -66,6 +67,11 @@ export function selectedBendKeys(t: Topology, links: readonly string[]): string[
  */
 export function selectedJumpKeys(t: Topology, links: readonly string[], on: boolean): string[] {
   return jumpKeysOf(t, links).filter((key) => t.jumps.has(key) !== on);
+}
+
+/** 選んでいる線のうち、飛び先表示の札を手で動かした 2 台の組のキー(SPEC 7.3) */
+export function selectedMovedJumpKeys(t: Topology, links: readonly string[]): string[] {
+  return jumpKeysOf(t, links).filter((key) => hasMovedJumpTags(t, [key]));
 }
 
 /** 選んでいる線の両端のうち、手で動かしたラベルのキー(ブリッジの端にはラベルが無い) */
@@ -143,7 +149,10 @@ export function contextMenuItems(
         {
           action: "resetLabels",
           label: "ラベルを戻す",
-          enabled: selectedLabelKeys(t, selection.links).length > 0,
+          // 飛び先表示の札も、IF 名ラベルと同じく戻す(SPEC 7.3)
+          enabled:
+            selectedLabelKeys(t, selection.links).length > 0 ||
+            selectedMovedJumpKeys(t, selection.links).length > 0,
         },
         SEPARATOR,
         del,
@@ -167,7 +176,7 @@ export function contextMenuItems(
         {
           action: "resetAllLabels",
           label: "ラベルを戻す(すべて)",
-          enabled: t.labelLayout.size > 0,
+          enabled: t.labelLayout.size > 0 || hasMovedJumpTags(t),
         },
       ];
   }

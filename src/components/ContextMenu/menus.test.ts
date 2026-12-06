@@ -92,7 +92,7 @@ describe("contextMenuItems", () => {
     const [l1, l2] = linkIds(t);
     const key = selectedJumpKeys(t, [l1], true);
     expect(key).toHaveLength(1);
-    t.jumps.add(key[0]);
+    t.jumps.set(key[0], {});
     const items = (links: string[]) =>
       summary(contextMenuItems({ kind: "links" }, t, { devices: [], links })).slice(3, 5);
     expect(items([l1])).toEqual(["jump(off)", "unjump"]);

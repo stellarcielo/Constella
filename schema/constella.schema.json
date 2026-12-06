@@ -67,12 +67,29 @@
           "additionalProperties": false
         },
         "_jumps": {
-          "description": "飛び先表示にする線(線の両端のデバイスID。ブリッジなら「ホスト:ブリッジ名」。名前の順に並べて空白でつなぐ。_bends のキーと同じ書き方)。線の真ん中を描かず、両端に相手の名前の札を出す。同じ 2 台の間の線は、まとめて飛び先表示になる。右クリックのメニューやリンクのインスペクタで切り替えると自動で書き込まれる",
-          "type": ["array", "null"],
-          "items": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(:\\S+)? [A-Za-z0-9][A-Za-z0-9._-]*(:\\S+)?$"
-          }
+          "description": "飛び先表示にする線(キー = 線の両端のデバイスID。ブリッジなら「ホスト:ブリッジ名」。名前の順に並べて空白でつなぐ。_bends のキーと同じ書き方)。線の真ん中を描かず、両端に相手の名前の札を出す。同じ 2 台の間の線は、まとめて飛び先表示になる。値は手で動かした札の位置(キー = 札の付くデバイスID、値 = そのアイコンの中心から見た札の中心)。動かしていなければ値は空。キーだけを並べた配列でも書ける。右クリックのメニューやリンクのインスペクタで切り替える・札をドラッグすると自動で書き込まれる",
+          "oneOf": [
+            {
+              "type": ["object", "null"],
+              "patternProperties": {
+                "^[A-Za-z0-9][A-Za-z0-9._-]*(:\\S+)? [A-Za-z0-9][A-Za-z0-9._-]*(:\\S+)?$": {
+                  "type": ["object", "null"],
+                  "patternProperties": {
+                    "^[A-Za-z0-9][A-Za-z0-9._-]*(:\\S+)?$": { "$ref": "#/definitions/point" }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(:\\S+)? [A-Za-z0-9][A-Za-z0-9._-]*(:\\S+)?$"
+              }
+            }
+          ]
         }
       },
       "patternProperties": {

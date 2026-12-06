@@ -29,7 +29,7 @@ export function orientBends(points: readonly Position[], from: string, to: strin
 
 /**
  * ノードの ID の付け替え(デバイスID・ブリッジの名前の変更)に合わせて、曲げた線の点と飛び先表示(SPEC 4.3)の
- * キーを書き換える。名前の順が変われば、点もキーの順に並べ直す
+ * キーを書き換える。名前の順が変われば、点もキーの順に並べ直す。飛び先表示の札の位置のキーも書き換える
  */
 export function renamePairNodes(t: Topology, rename: (node: string) => string): void {
   const renameKey = (key: string) => {
@@ -49,7 +49,13 @@ export function renamePairNodes(t: Topology, rename: (node: string) => string): 
     }
     t.bends = next;
   }
+  // 飛び先表示は、動かした札の位置のキー(ノード)も書き換える
   if (t.jumps.size > 0) {
-    t.jumps = new Set([...t.jumps].map((key) => renameKey(key)?.key ?? key));
+    t.jumps = new Map(
+      [...t.jumps].map(([key, tags]) => [
+        renameKey(key)?.key ?? key,
+        Object.fromEntries(Object.entries(tags).map(([node, at]) => [rename(node), at])),
+      ]),
+    );
   }
 }

@@ -31,6 +31,7 @@ import {
   movableBendKeys,
   movableLabelKeys,
   moveDevices,
+  moveJumpTag,
   parseBridgeKey,
   parseTopology,
   placeMissing,
@@ -41,6 +42,7 @@ import {
   removeDevices,
   removeLinks,
   resetBends,
+  resetJumpTags,
   resetLabels,
   resolveBridgeKey,
   type Routing,
@@ -169,8 +171,11 @@ export interface TopologyState {
   moveDevices(positions: Iterable<[string, Position]>, options?: EditOptions): void;
   /** 手で動かしたラベルの位置を書く(ドロップしたときに 1 回呼ぶ。キーは labelKey。SPEC 7.3) */
   moveLabel(key: string, offset: LabelOffset): void;
-  /** ラベルを自動の位置に戻す(keys を省けばすべて) */
-  resetLabels(keys?: string[]): void;
+  /**
+   * ラベルを自動の位置に戻す(keys を省けばすべて。飛び先表示の札もすべて)。
+   * jumpKeys を渡すと、その線(layout._jumps のキー)の両端の札も戻す
+   */
+  resetLabels(keys?: string[], jumpKeys?: string[]): void;
   /** 曲げた線の点を書く(ドロップしたときに 1 回呼ぶ。キーは bendKey。点が無ければまっすぐに戻す。SPEC 7.3) */
   setBends(key: string, points: Position[]): void;
   /** 線をまっすぐに戻す(keys を省けばすべて) */
@@ -179,6 +184,10 @@ export interface TopologyState {
   setRouting(routing: Routing): void;
   /** 線を飛び先表示にする(on)・やめて線でつなぐ(layout._jumps。キーは bendKey。SPEC 4.3・7.3) */
   setJumps(keys: string[], on: boolean): void;
+  /** 飛び先表示の札を動かす(ドロップしたときに 1 回呼ぶ。位置は node の中心から見た札の中心。SPEC 7.3) */
+  moveJumpTag(key: string, node: string, offset: Position): void;
+  /** 飛び先表示の札を自動の位置に戻す(ends を省けばすべて。node を省けば、その線の両端) */
+  resetJumpTags(ends?: { key: string; node?: string }[]): void;
   deleteDevices(ids: string[]): void;
   addLink(a: Endpoint, b: Endpoint): string;
   /** デバイスID を変える。使えない ID ならその理由を返す。選択も新しい ID に付け替える */
@@ -536,8 +545,14 @@ export function createTopologyStore(
         get().edit((t) => setLabelOffset(t, key, offset));
       },
 
-      resetLabels(keys) {
-        get().edit((t) => resetLabels(t, keys));
+      resetLabels(keys, jumpKeys) {
+        get().edit((t) => {
+          resetLabels(t, keys);
+          resetJumpTags(
+            t,
+            keys === undefined ? undefined : (jumpKeys ?? []).map((key) => ({ key })),
+          );
+        });
       },
 
       setBends(key, points) {
@@ -564,6 +579,16 @@ export function createTopologyStore(
         const { jumps } = get().topology;
         if (keys.every((key) => jumps.has(key) === on)) return;
         get().edit((t) => setJumps(t, keys, on));
+      },
+
+      moveJumpTag(key, node, offset) {
+        const cur = get().topology.jumps.get(key)?.[node];
+        if (cur?.x === Math.round(offset.x) && cur.y === Math.round(offset.y)) return;
+        get().edit((t) => moveJumpTag(t, key, node, offset));
+      },
+
+      resetJumpTags(ends) {
+        get().edit((t) => resetJumpTags(t, ends));
       },
 
       deleteDevices(ids) {
@@ -649,11 +674,13 @@ export function createTopologyStore(
         get().commitYamlDraft();
         const positions = await computeLayout(get().topology, catalog);
         // 並べている間に消えたデバイスは飛ばす(moveDevices が無い ID を無視する)。
-        // 並べ直すと手で動かしたラベルの位置と曲げた点が合わなくなるので、自動の位置・まっすぐに戻す(SPEC 9章)
+        // 並べ直すと手で動かしたラベル・飛び先表示の札の位置と曲げた点が合わなくなるので、
+        // 自動の位置・まっすぐに戻す(SPEC 9章)
         const changed = changedPositions(get().topology.layout, positions);
         get().edit((t) => {
           moveDevices(t, changed);
           resetLabels(t);
+          resetJumpTags(t);
           resetBends(t);
         });
       },

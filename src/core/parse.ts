@@ -37,6 +37,7 @@ import {
   type Issue,
   type IssueCode,
   type IssueTarget,
+  type JumpTags,
   type Link,
   LOGICAL_IF_TYPES,
   MEDIA,
@@ -185,7 +186,7 @@ class Parser {
       layout: new Map(),
       labelLayout: new Map(),
       bends: new Map(),
-      jumps: new Set(),
+      jumps: new Map(),
       routing: "straight",
       groups: [],
       sdn: { zones: new Map(), vnets: new Map(), extra: {} },
@@ -619,36 +620,82 @@ class Parser {
 
   /**
    * 飛び先表示にする線(layout._jumps。キーは _bends と同じく、線の両端のノードを空白でつないだもの。SPEC 4.3)。
-   * キーは名前の順にそろえる
+   * マップの値は、手で動かした札の位置(キー = 札の付くノード、値 = { x, y })。値が空なら、どちらも自動の位置。
+   * キーだけを並べた配列でも書ける。キーは名前の順にそろえる
    */
   private jumpLayout(node: Node | null, t: Topology): void {
     const ctx: Ctx = { target: { kind: "document" }, path: "layout._jumps" };
     if (node === null || isEmptyScalar(node)) return;
-    if (!isSeq(node)) {
+    const badKey = (key: string | undefined, at: Node | null) =>
       this.add(
         "error",
         "invalid-value",
-        "layout._jumps は、線の両端のデバイスID を空白でつないだものの配列で書いてください",
+        "layout._jumps のキーは、線の両端のデバイスID(ブリッジならホスト:ブリッジ名)を空白でつないで書いてください",
+        key === undefined ? ctx.target : { kind: "jump", key },
+        at,
+      );
+    if (isSeq(node)) {
+      for (const item of node.items) {
+        const value = isScalar(item) ? item.value : undefined;
+        const key = typeof value === "string" ? value : undefined;
+        const nodes = key === undefined ? undefined : parseBendKey(key);
+        if (key === undefined || !nodes) badKey(key, item as Node | null);
+        else t.jumps.set(bendKey(nodes[0], nodes[1]) ?? key, {});
+      }
+      return;
+    }
+    if (!isMap(node)) {
+      this.add(
+        "error",
+        "invalid-value",
+        "layout._jumps は、線の両端のデバイスID を空白でつないだものをキーにしたマップで書いてください",
         ctx.target,
         node,
       );
       return;
     }
-    for (const item of node.items) {
-      const value = isScalar(item) ? item.value : undefined;
-      const key = typeof value === "string" ? value : undefined;
-      const nodes = key === undefined ? undefined : parseBendKey(key);
-      if (key === undefined || !nodes) {
-        this.add(
-          "error",
-          "invalid-value",
-          "layout._jumps の項目は、線の両端のデバイスID(ブリッジならホスト:ブリッジ名)を空白でつないで書いてください",
-          key === undefined ? ctx.target : { kind: "jump", key },
-          item as Node | null,
-        );
+    // ブリッジの IF 名の書き方の違いは同じとみなす
+    const norm = (id: string) => {
+      const bridge = parseBridgeKey(id);
+      return bridge ? `${bridge.host}:${ifNameKey(bridge.bridge)}` : id;
+    };
+    for (const [key, value, keyNode] of this.entries(node, ctx)) {
+      const nodes = parseBendKey(key);
+      if (!nodes) {
+        badKey(key, keyNode);
         continue;
       }
-      t.jumps.add(bendKey(nodes[0], nodes[1]) ?? key);
+      const target: IssueTarget = { kind: "jump", key };
+      const path = `layout._jumps.${key}`;
+      const tags: JumpTags = {};
+      if (value !== null && !isEmptyScalar(value)) {
+        if (!isMap(value)) {
+          this.add(
+            "error",
+            "invalid-value",
+            `${path} は、札の付くデバイスID をキーにした { x: 数値, y: 数値 } のマップで書いてください`,
+            target,
+            value,
+          );
+          continue;
+        }
+        for (const [end, at, endNode] of this.entries(value, { target, path })) {
+          const own = nodes.find((n) => norm(n) === norm(end));
+          if (own === undefined) {
+            this.add(
+              "error",
+              "invalid-value",
+              `${path} のキー「${end}」は、線の両端(${nodes.join("・")})のどちらかにしてください`,
+              target,
+              endNode,
+            );
+            continue;
+          }
+          const pos = this.numbers(at, ["x", "y"], { target, path: `${path}.${end}` });
+          if (pos) tags[own] = { x: pos.x, y: pos.y };
+        }
+      }
+      t.jumps.set(bendKey(nodes[0], nodes[1]) ?? key, tags);
     }
   }
 

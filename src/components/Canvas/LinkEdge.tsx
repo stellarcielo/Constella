@@ -21,6 +21,7 @@ import {
   bundleName,
   expandIfName,
   type InterfaceInfo,
+  type JumpTags,
   type Media,
   mergeBadge,
   type Point,
@@ -61,8 +62,8 @@ export type LinkEdgeData = {
   bVlan?: InterfaceInfo;
   /** まとめた線(まとめ表示。SPEC 7.3)。2 本以上の線を 1 本にして描くときだけある */
   merge?: MergedLinks;
-  /** 飛び先表示の線(SPEC 7.3)。両端と札は JumpLinks が描くので、ここでは描かない */
-  jump?: true;
+  /** 飛び先表示の線(SPEC 7.3)と、手で動かした札の位置。両端と札は JumpLinks が描くので、ここでは描かない */
+  jump?: JumpTags;
 } & EdgeBends;
 
 /** まとめた線の中身(source 側・target 側の IF 名は、線ごとに links と同じ順) */

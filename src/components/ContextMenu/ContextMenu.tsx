@@ -14,6 +14,7 @@ import {
   selectedBendKeys,
   selectedJumpKeys,
   selectedLabelKeys,
+  selectedMovedJumpKeys,
 } from "./menus";
 import "./ContextMenu.css";
 
@@ -173,7 +174,10 @@ function runMenuAction(action: MenuAction, target: MenuTarget): void {
       store.resetBends(selectedBendKeys(topology, selection.links));
       break;
     case "resetLabels":
-      store.resetLabels(selectedLabelKeys(topology, selection.links));
+      store.resetLabels(
+        selectedLabelKeys(topology, selection.links),
+        selectedMovedJumpKeys(topology, selection.links),
+      );
       break;
     case "paste":
       void editCommands.paste(target.kind === "pane" ? target.at : undefined);

@@ -10,6 +10,7 @@
 // クリックでまとめたリンクをすべて選ぶ。まとめた線には輪を描かない。
 // 幹にまとめた線は、根元の端のラベルを出さず、幹の根元に IF 名の範囲をまとめて出す(幹と点は FanTrunks が描く)。
 // 飛び先表示の線(SPEC 7.3)は、置いたラベルの少し先までの両端と、相手の名前の札を JumpLinks に描かせる。
+// 札を動かした端は、アイコンから札へまっすぐ向かう線にして、ラベルもそれに沿って置く(ドラッグ中も)。
 // ReactFlow の子として置く(フローの座標変換と、ドラッグ中の位置を使うため)。
 
 import {
@@ -36,8 +37,11 @@ import {
   ifLabel,
   ifLabelLines,
   ifRangeText,
+  jumpLabelSlots,
   jumpLayout,
+  jumpPoints,
   jumpReach,
+  jumpTagCenters,
   jumpTagLines,
   jumpTagSize,
   type LabeledLine,
@@ -53,6 +57,7 @@ import {
   type Point,
   polylineMidpoint,
   selfLoop,
+  slotOffset,
   uplinkLabelLines,
 } from "../../core";
 import { topologyStore, useTopology, useUi } from "../../store";
@@ -61,7 +66,7 @@ import { BundleRings } from "./BundleRings";
 import { DEVICE_NODE_WIDTH } from "./DeviceNode";
 import { type FanTrunk, FanTrunks } from "./FanTrunks";
 import { iconCenter, liveBends } from "./geometry";
-import { type JumpStub, type JumpTagItem, JumpLinks } from "./JumpLinks";
+import { type JumpDrag, type JumpStub, type JumpTagItem, JumpLinks } from "./JumpLinks";
 import { Label } from "./LinkEdge";
 import { linksOfEdge, openLinksMenu, selectLinks } from "./merged";
 import type { CanvasEdge, CanvasNode } from "./nodes";
@@ -91,6 +96,11 @@ interface LabeledEdge {
 
 /** 飛び先表示の線の、描くための情報 */
 interface JumpInfo {
+  /** 2 台の組のキー(layout._jumps のキー) */
+  pair: string;
+  /** 両端のノードの中心と、手で動かした札の中心 */
+  centers: { a: Point; b: Point };
+  tags: { a?: Point; b?: Point };
   /** 線(React Flow の線)のクラス */
   className: string;
   /** この線が表すリンク */
@@ -152,6 +162,8 @@ export function EndLabels() {
   const dragging = useRef<Dragging | undefined>(undefined);
   // ドラッグ中のラベルは、動かした位置に置いて、ほかのラベルも置き直す
   const [dragged, setDragged] = useState<{ key: string; offset: LabelOffset }>();
+  // ドラッグ中の飛び先表示の札(SPEC 7.3)
+  const [jumpDrag, setJumpDrag] = useState<JumpDrag>();
 
   const options = {
     showIfName: view.showIfLabels,
@@ -220,7 +232,29 @@ export function EndLabels() {
       const keyOf = (node: string, name: string) => (data.merge ? undefined : labelKey(node, name));
       const bends = liveBends(data, s, t, bendDrag);
       // 描く線と同じ点(LinkEdge と同じ)。幹にまとめた線は、根元の端のラベルを出さない
-      const { fan, ...drawn } = linkLine({ ...edge, data }, s, t, bends, routing);
+      const { fan, ...route } = linkLine({ ...edge, data }, s, t, bends, routing);
+      // 飛び先表示の線で札を動かした端は、アイコンから札へまっすぐ向かう線にする(ドラッグ中は、その位置)
+      const pair = data.bendKey ?? "";
+      const centers = { a: iconCenter(s), b: iconCenter(t) };
+      const tags = data.jump
+        ? jumpTagCenters(
+            jumpDrag?.pair === pair
+              ? { ...data.jump, [jumpDrag.node]: jumpDrag.offset }
+              : data.jump,
+            { node: edge.source, center: centers.a },
+            { node: edge.target, center: centers.b },
+          )
+        : {};
+      const slot = { index: data.slotIndex, count: data.slotCount };
+      // IF 名ラベルは、動かした端では同じ 2 台の間の何本目かで、動かしていない端は道筋の段のまま並べる
+      const labelSlots = jumpLabelSlots(route.ends, tags, slot);
+      const drawn =
+        tags.a || tags.b
+          ? {
+              points: jumpPoints(route.points, centers, tags, slotOffset(slot)),
+              ...(labelSlots ? { ends: labelSlots } : {}),
+            }
+          : route;
       const a =
         aLabel && fan?.hub !== "a"
           ? { label: aLabel, key: keyOf(edge.source, data.aName) }
@@ -233,6 +267,9 @@ export function EndLabels() {
       // 飛び先表示の線は、両端と札だけを描く(SPEC 7.3)
       const jump: JumpInfo | undefined = data.jump
         ? {
+            pair,
+            centers,
+            tags,
             className: edge.className ?? "",
             links: linksOfEdge(edge),
             media: data.media,
@@ -417,9 +454,10 @@ export function EndLabels() {
   return (
     <>
       <BundleRings rings={bundleRings(bundleLines, obstacles)} showNames={view.showIfLabels} />
-      <FanTrunks fans={fans} />
-      <JumpLinks stubs={stubs} tags={tags} />
+      {/* 幹と飛び先表示の線の端は、IF 名ラベルと同じ入れ物の、ラベルより前に置く(ラベルが必ず手前に来る) */}
       <EdgeLabelRenderer>
+        <FanTrunks fans={fans} />
+        <JumpLinks stubs={stubs} tags={tags} onDrag={setJumpDrag} />
         {labels.map((item) => {
           const { id, at, label, selected, move, group } = item;
           const classes = [
@@ -503,11 +541,12 @@ function jumpParts(
     return jumpTagLines(nameOf(partner), group?.labels ?? [], group?.merged);
   };
   const layout = jumpLayout(
-    items.map(({ item, points, i }) => ({
+    items.map(({ item, jump, points, i }) => ({
       id: item.id,
       a: item.line.a.node,
       b: item.line.b.node,
       points,
+      tags: jump.tags,
       reach: {
         a: jumpReach(points, item.line.a, ends[i].a),
         b: jumpReach([...points].reverse(), item.line.b, ends[i].b),
@@ -516,15 +555,21 @@ function jumpParts(
     (node, partner) => jumpTagSize(tagLines(node, partner)),
   );
   const byId = new Map(items.map((entry) => [entry.item.id, entry]));
+  const tagOf = (node: string, partner: string) =>
+    layout.tags.find((t) => t.node === node && t.partner === partner);
   const stubs = items.map(({ item, jump, points }): JumpStub => {
     const parts = layout.stubs.get(item.id);
+    // 札を動かした線では、選んでいる間の点線は札どうしを結ぶ
+    const { a, b } = item.line;
+    const ends = [tagOf(a.node, b.node), tagOf(b.node, a.node)];
+    const moved = ends.some((tag) => tag?.moved);
     return {
       id: item.id,
       className: jump.className,
       selected: item.selected,
       links: jump.links,
       parts: parts ? [parts.a, parts.b] : [],
-      points,
+      points: moved ? ends.flatMap((tag) => (tag ? [tag.at] : [])) : points,
     };
   });
   const tags = layout.tags.map((tag): JumpTagItem => {
@@ -537,9 +582,16 @@ function jumpParts(
       : problems.has("warning")
         ? "warning"
         : undefined;
-    const other = layout.tags.find((t) => t.node === tag.partner && t.partner === tag.node);
+    const other = tagOf(tag.partner, tag.node);
+    const first = members[0];
+    const center =
+      first.item.line.a.node === tag.node ? first.jump.centers.a : first.jump.centers.b;
     return {
       key: `${tag.node} ${tag.partner}`,
+      pair: first.jump.pair,
+      node: tag.node,
+      center,
+      moved: tag.moved,
       at: tag.at,
       lines: tagLines(tag.node, tag.partner),
       className: `media-${media}${problem ? ` problem-${problem}` : ""}`,

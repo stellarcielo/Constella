@@ -49,8 +49,8 @@ export function extractFragment(t: Topology, deviceIds: Iterable<string>): Topol
   for (const [key, points] of t.bends) {
     if (bends.has(bendKeyNorm(key))) fragment.bends.set(key, structuredClone(points));
   }
-  for (const key of t.jumps) {
-    if (bends.has(bendKeyNorm(key))) fragment.jumps.add(key);
+  for (const [key, tags] of t.jumps) {
+    if (bends.has(bendKeyNorm(key))) fragment.jumps.set(key, structuredClone(tags));
   }
   const labels = new Set([...movableLabelKeys(fragment)].map(labelKeyNorm));
   for (const [key, offset] of t.labelLayout) {
@@ -164,12 +164,22 @@ export function pasteFragment(
       setBends(t, next, orientBends(moveBends(points, offset), a, b));
     }
   }
-  for (const key of fragment.jumps) {
+  // 飛び先表示と動かした札の位置(札の位置はノードから見た位置なので、そのまま)
+  for (const [key, tags] of fragment.jumps) {
     const nodes = parseBendKey(key);
     const a = nodes && node(nodes[0]);
     const b = nodes && node(nodes[1]);
     const next = a !== undefined && b !== undefined ? bendKey(a, b) : undefined;
-    if (next !== undefined && bends.has(bendKeyNorm(next))) t.jumps.add(next);
+    if (next === undefined || !bends.has(bendKeyNorm(next))) continue;
+    t.jumps.set(
+      next,
+      Object.fromEntries(
+        Object.entries(tags).flatMap(([n, at]) => {
+          const renamed = node(n);
+          return renamed === undefined ? [] : [[renamed, { ...at }]];
+        }),
+      ),
+    );
   }
   const labels = new Set([...movableLabelKeys(t)].map(labelKeyNorm));
   for (const [key, at] of fragment.labelLayout) {

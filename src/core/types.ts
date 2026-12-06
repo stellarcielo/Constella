@@ -110,9 +110,9 @@ export interface Topology {
   bends: Map<string, Position[]>;
   /**
    * 飛び先表示にする線(layout._jumps。SPEC 4.3・7.3)。キーは曲げた線の点と同じ
-   * (線の両端のノードを名前の順に空白でつないだもの)
+   * (線の両端のノードを名前の順に空白でつないだもの)。値は手で動かした札の位置
    */
-  jumps: Set<string>;
+  jumps: Map<string, JumpTags>;
   /** 線の形(layout._routing。SPEC 4.3・7.3) */
   routing: Routing;
   viewport?: Viewport;
@@ -196,6 +196,12 @@ export interface Viewport {
 }
 
 /** 手で動かしたラベルの位置。線の端から線に沿った距離と、線からの横のずれ(外を向いて右がプラス) */
+/**
+ * 飛び先表示の札を手で動かした位置(SPEC 4.3・7.3)。キー = 札の付くノード(線の両端のどちらか)、
+ * 値 = そのノードのアイコン(ブリッジなら箱)の中心から見た札の中心。動かしていない端は書かない
+ */
+export type JumpTags = Record<string, Position>;
+
 export interface LabelOffset {
   along: number;
   side: number;

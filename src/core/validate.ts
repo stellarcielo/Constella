@@ -548,7 +548,7 @@ export function validateTopology(t: Topology, catalog: ModelCatalog, base?: Yaml
   // 飛び先表示にする線(SPEC 4.3)。曲げた線の点と同じく、対応する線の無いもの
   if (t.jumps.size > 0) {
     const movable = movableBendKeys(t);
-    for (const key of t.jumps) {
+    for (const key of t.jumps.keys()) {
       if (movable.has(key)) continue;
       add("warning", "unknown-jump", `layout._jumps の「${key}」に対応する線がありません`, {
         kind: "jump",
