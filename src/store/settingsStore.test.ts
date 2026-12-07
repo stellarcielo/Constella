@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from "vitest";
+import { createSettingsStore, type SettingsIo } from "./settingsStore";
+
+function setup(file: string | null | Error) {
+  const writes: string[] = [];
+  const io: SettingsIo = {
+    read: vi.fn(async () => {
+      if (file instanceof Error) throw file;
+      return file;
+    }),
+    write: vi.fn(async (text: string) => {
+      writes.push(text);
+    }),
+  };
+  return { store: createSettingsStore(io), io, writes };
+}
+
+/** 書き込みの待ち行列が進むのを待つ */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("設定のストア(SPEC 6.1)", () => {
+  it("起動時に読み、ツールバーの項目を隠すとすぐ書く(並びはツールバーの順)", async () => {
+    const { store, writes } = setup(
+      JSON.stringify({ version: 1, toolbar: { hidden: ["showIp"] } }),
+    );
+    await store.getState().reload();
+    expect(store.getState().settings.toolbar.hidden).toEqual(["showIp"]);
+    expect(writes).toEqual([]);
+
+    store.getState().setToolbarItemHidden("showYaml", true);
+    expect(store.getState().settings.toolbar.hidden).toEqual(["showYaml", "showIp"]);
+    store.getState().setToolbarItemHidden("showIp", false);
+    expect(store.getState().settings.toolbar.hidden).toEqual(["showYaml"]);
+    await flush();
+    expect(writes.map((w) => JSON.parse(w))).toEqual([
+      { version: 1, toolbar: { hidden: ["showYaml", "showIp"] } },
+      { version: 1, toolbar: { hidden: ["showYaml"] } },
+    ]);
+  });
+
+  it("既定に戻すと、すべて出す", async () => {
+    const { store, writes } = setup(
+      JSON.stringify({ toolbar: { hidden: ["layers", "showVlan"] } }),
+    );
+    await store.getState().reload();
+    store.getState().resetToolbar();
+    expect(store.getState().settings.toolbar.hidden).toEqual([]);
+    await flush();
+    expect(JSON.parse(writes[0])).toEqual({ version: 1, toolbar: { hidden: [] } });
+  });
+
+  it("読めないファイルは既定の設定で動き、変えるまで書き換えない", async () => {
+    const { store, writes } = setup("{ broken");
+    await store.getState().reload();
+    expect(store.getState().broken).toBe(true);
+    expect(store.getState().settings.toolbar.hidden).toEqual([]);
+    await flush();
+    expect(writes).toEqual([]);
+    store.getState().setToolbarItemHidden("showGuests", true);
+    expect(store.getState().broken).toBe(false);
+    await flush();
+    expect(writes).toHaveLength(1);
+  });
+
+  it("読み込みに失敗しても既定の設定で動く。読み込みの前に変えた設定は上書きしない", async () => {
+    const failed = setup(new Error("denied"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await failed.store.getState().reload();
+    expect(failed.store.getState().broken).toBe(true);
+
+    const early = setup(JSON.stringify({ toolbar: { hidden: ["showIp"] } }));
+    early.store.getState().setToolbarItemHidden("showVlan", true);
+    await early.store.getState().reload();
+    expect(early.store.getState().settings.toolbar.hidden).toEqual(["showVlan"]);
+  });
+
+  it("書けなかったときは、メッセージを残す", async () => {
+    const { store, io } = setup(null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(io.write).mockRejectedValueOnce(new Error("disk full"));
+    store.getState().setToolbarItemHidden("showIp", true);
+    await flush();
+    expect(store.getState().writeError).toContain("disk full");
+    store.getState().setToolbarItemHidden("showIp", false);
+    await flush();
+    expect(store.getState().writeError).toBeUndefined();
+  });
+});

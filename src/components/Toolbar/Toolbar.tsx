@@ -1,7 +1,7 @@
-// 上端のツールバー。ボタンは各機能のタスクで追加する(SPEC 6章)。
+// 上端のツールバー。ボタンは各機能のタスクで追加する(SPEC 6章)。表示の切り替えは、設定画面で隠せる(SPEC 6.1)。
 
 import { fileCommands } from "../../commands";
-import { hasMovedJumpTags } from "../../core";
+import { hasMovedJumpTags, type ToolbarItem } from "../../core";
 import {
   currentLayer,
   LAYER_LABELS,
@@ -9,9 +9,12 @@ import {
   topologyStore,
   uiStore,
   useTopology,
+  useSettings,
   useUi,
   VIEW_LAYERS,
 } from "../../store";
+import { toggledView } from "../viewMenu";
+import { VIEW_TOGGLES } from "./toolbarItems";
 import "./Toolbar.css";
 
 const FILE_BUTTONS = [
@@ -38,6 +41,9 @@ export function Toolbar() {
     (s) => s.topology.labelLayout.size > 0 || hasMovedJumpTags(s.topology),
   );
   const orthogonal = useTopology((s) => s.topology.routing === "orthogonal");
+  const hiddenList = useSettings((s) => s.settings.toolbar.hidden);
+  const hidden = new Set<ToolbarItem>(hiddenList);
+  const toggles = VIEW_TOGGLES.filter(({ option }) => !hidden.has(option));
   return (
     <header className="toolbar">
       <span className="toolbar-title">Constella</span>
@@ -107,115 +113,54 @@ export function Toolbar() {
         </button>
       </div>
       <span className="toolbar-spacer" />
-      <div className="toolbar-group" role="group" aria-label="YAML">
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.showYaml}
-          title="YAML エディタを表示する"
-          onClick={() => uiStore.getState().setView({ showYaml: !view.showYaml })}
-        >
-          YAML
-        </button>
-      </div>
-      <div className="toolbar-group" role="group" aria-label="表示レイヤー">
-        {VIEW_LAYERS.map((layer, i) => (
+      {!hidden.has("showYaml") && (
+        <div className="toolbar-group" role="group" aria-label="YAML">
           <button
-            key={layer}
             type="button"
             className="toolbar-button"
-            aria-pressed={currentLayer(view) === layer}
-            title={`${LAYER_LABELS[layer].title}(⌘${i})`}
-            onClick={() => uiStore.getState().setLayer(layer)}
+            aria-pressed={view.showYaml}
+            title="YAML エディタを表示する"
+            onClick={() => uiStore.getState().setView({ showYaml: !view.showYaml })}
           >
-            {LAYER_LABELS[layer].short}
+            YAML
           </button>
-        ))}
-      </div>
-      <div className="toolbar-group" role="group" aria-label="表示">
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.showGroups}
-          title="グループ(拠点・ラック・VLAN など)の枠を表示する"
-          onClick={() => uiStore.getState().setView({ showGroups: !view.showGroups })}
-        >
-          グループ
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.showGuests}
-          title="ゲスト(VM・コンテナ)と、ホストの枠を表示する"
-          onClick={() => uiStore.getState().setView({ showGuests: !view.showGuests })}
-        >
-          ゲスト
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.mergeLinks}
-          title="線をまとめて表示する(YAML は変えません)。同じ 2 台の間の 2 本以上の線は太い 1 本に、1 台の同じ辺から 3 台以上へ出る線は 1 本の幹から枝分かれさせる。クリックでまとめた線をすべて選ぶ"
-          onClick={() => uiStore.getState().setView({ mergeLinks: !view.mergeLinks })}
-        >
-          線をまとめる
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.showLinkIds}
-          title="リンクID(YAML のリンクの id)を、線の真ん中に表示する(リンクのラベルがあれば、その上)"
-          onClick={() => uiStore.getState().setView({ showLinkIds: !view.showLinkIds })}
-        >
-          リンクID
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.showIfLabels}
-          title="リンク両端の IF 名を表示する"
-          onClick={() => uiStore.getState().setView({ showIfLabels: !view.showIfLabels })}
-        >
-          IF 名
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.longIfNames}
-          disabled={!view.showIfLabels}
-          title="IF 名を長い形(GigabitEthernet0/1)で表示する"
-          onClick={() => uiStore.getState().setView({ longIfNames: !view.longIfNames })}
-        >
-          長い名前
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.showTransceiver}
-          title="IF 名ラベルの下に、挿しているトランシーバ(光モジュール)を表示する"
-          onClick={() => uiStore.getState().setView({ showTransceiver: !view.showTransceiver })}
-        >
-          トランシーバ
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.showIp}
-          title="IF 名ラベルの下に IP アドレスを表示する"
-          onClick={() => uiStore.getState().setView({ showIp: !view.showIp })}
-        >
-          IP
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          aria-pressed={view.showVlan}
-          title="IF 名ラベルの下に VLAN(access は VLAN 番号、trunk は通す VLAN)を表示する"
-          onClick={() => uiStore.getState().setView({ showVlan: !view.showVlan })}
-        >
-          VLAN
-        </button>
-      </div>
+        </div>
+      )}
+      {!hidden.has("layers") && (
+        <div className="toolbar-group" role="group" aria-label="表示レイヤー">
+          {VIEW_LAYERS.map((layer, i) => (
+            <button
+              key={layer}
+              type="button"
+              className="toolbar-button"
+              aria-pressed={currentLayer(view) === layer}
+              title={`${LAYER_LABELS[layer].title}(⌘${i})`}
+              onClick={() => uiStore.getState().setLayer(layer)}
+            >
+              {LAYER_LABELS[layer].short}
+            </button>
+          ))}
+        </div>
+      )}
+      {/* 設定画面で隠した項目は出さない。すべて隠したら枠も出さない(SPEC 6.1) */}
+      {toggles.length > 0 && (
+        <div className="toolbar-group" role="group" aria-label="表示">
+          {toggles.map(({ option, label, title }) => (
+            <button
+              key={option}
+              type="button"
+              className="toolbar-button"
+              aria-pressed={view[option]}
+              // 長い名前は、IF 名を出している間だけ選べる
+              disabled={option === "longIfNames" && !view.showIfLabels}
+              title={title}
+              onClick={() => uiStore.getState().setView(toggledView(view, option))}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
     </header>
   );
 }

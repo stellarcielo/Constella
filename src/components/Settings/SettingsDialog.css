@@ -1,0 +1,85 @@
+/* 設定画面(SPEC 6.1)。枠やボタンは ConfirmDialog.css のものを使う */
+.dialog.settings-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 32px));
+  height: min(560px, calc(100vh - 64px));
+  overflow: hidden;
+}
+
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-tab {
+  margin-bottom: -1px;
+  padding: 5px 14px;
+  border: 1px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.settings-tab[aria-selected="true"] {
+  border-color: var(--border);
+  border-bottom-color: var(--panel);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.settings-notice {
+  margin: 10px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.settings-notice.error {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.settings-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 12px;
+  font-size: 13px;
+}
+
+.settings-description {
+  margin: 0 0 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.settings-group {
+  margin: 0 0 10px;
+  padding: 6px 12px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.settings-group legend {
+  padding: 0 4px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.settings-check {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 140px;
+  margin: 3px 12px 3px 0;
+}
+
+.settings-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+}

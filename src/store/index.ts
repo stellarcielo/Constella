@@ -7,6 +7,7 @@ import { loadBuiltinModels } from "../library";
 import { platform } from "../platform";
 import { createIconsStore, type IconsState } from "./icons";
 import { createRecentFilesStore } from "./recentFiles";
+import { createSettingsStore, type SettingsState } from "./settingsStore";
 import { createTopologyStore, type TopologyState } from "./topologyStore";
 import { createUiStore, type UiState } from "./uiStore";
 import { createUserModelsStore, type UserModelsState, userModelCatalog } from "./userModels";
@@ -48,6 +49,12 @@ export const iconsStore = createIconsStore({
 });
 void iconsStore.getState().reload();
 export const recentFilesStore = createRecentFilesStore(localStorageIfAvailable());
+/** アプリの設定(SPEC 6.1)。起動時に読み込む */
+export const settingsStore = createSettingsStore({
+  read: () => platform.readSettings(),
+  write: (text) => platform.writeSettings(text),
+});
+void settingsStore.getState().reload();
 
 // 接続モードに入ったら選択を外す(接続モードでは選択できないため)
 uiStore.subscribe((state, prev) => {
@@ -70,6 +77,10 @@ export function useUserModels<T>(selector: (state: UserModelsState) => T): T {
 
 export function useIcons<T>(selector: (state: IconsState) => T): T {
   return useStore(iconsStore, selector);
+}
+
+export function useSettings<T>(selector: (state: SettingsState) => T): T {
+  return useStore(settingsStore, selector);
 }
 
 export type { Selection, TopologyState, YamlOrigin } from "./topologyStore";

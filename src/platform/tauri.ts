@@ -53,6 +53,11 @@ async function userModelsDir(): Promise<string> {
 
 const isModelFile = (name: string) => /\.ya?ml$/i.test(name);
 
+/** アプリの設定のファイル(SPEC 6.1)。ユーザーモデルのフォルダと並ぶ Constella/settings.json */
+async function settingsPath(): Promise<string> {
+  return join(await dataDir(), "Constella", "settings.json");
+}
+
 /** アイコンの画像のフォルダ(SPEC 5.2)。ユーザーモデルのフォルダと並ぶ Constella/icons */
 async function iconsDir(): Promise<string> {
   return join(await dataDir(), "Constella", "icons");
@@ -187,6 +192,16 @@ export const tauriPlatform: Platform = {
     await remove(await join(await userModelsDir(), file));
   },
 
+  async readSettings() {
+    const path = await settingsPath();
+    return (await exists(path)) ? readTextFile(path) : null;
+  },
+
+  async writeSettings(text) {
+    await mkdir(await join(await dataDir(), "Constella"), { recursive: true });
+    await writeTextFile(await settingsPath(), text);
+  },
+
   async listIcons() {
     const dir = await iconsDir();
     if (!(await exists(dir))) return [];
@@ -260,6 +275,8 @@ export const tauriPlatform: Platform = {
       text: "Constella",
       items: [
         await PredefinedMenuItem.new({ item: { About: null }, text: "Constella について" }),
+        await separator(),
+        await command("設定…", "CmdOrCtrl+,", commands.openSettings),
         await separator(),
         await PredefinedMenuItem.new({ item: "Services", text: "サービス" }),
         await separator(),

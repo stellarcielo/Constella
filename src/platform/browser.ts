@@ -62,6 +62,9 @@ function storeIcons(files: Record<string, string>): void {
   window.localStorage.setItem(ICONS_KEY, JSON.stringify(files));
 }
 
+/** アプリの設定(settings.json の中身)も localStorage に入れる */
+const SETTINGS_KEY = "constella.settings";
+
 function toBase64(data: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < data.length; i += 0x8000) {
@@ -143,6 +146,18 @@ export const browserPlatform: Platform = {
 
   async removeIcon(file) {
     storeIcons(Object.fromEntries(Object.entries(loadIcons()).filter(([name]) => name !== file)));
+  },
+
+  async readSettings() {
+    try {
+      return window.localStorage.getItem(SETTINGS_KEY);
+    } catch {
+      return null;
+    }
+  },
+
+  async writeSettings(text) {
+    window.localStorage.setItem(SETTINGS_KEY, text);
   },
 
   setTitle(title) {

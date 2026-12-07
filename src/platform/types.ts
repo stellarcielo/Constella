@@ -27,6 +27,8 @@ export interface MenuCommands {
   toggleView(option: MenuViewOption): void;
   /** モデルの管理画面を開く(SPEC 5.5) */
   openModelManager(): void;
+  /** 設定画面を開く(SPEC 6.1) */
+  openSettings(): void;
   /** 選んでいる機器でグループを作る・選んでいるグループを解除する(「編集」メニュー。SPEC 7.5) */
   group(): void;
   ungroup(): void;
@@ -103,6 +105,9 @@ export interface Platform {
   chooseIconFile(): Promise<{ name: string; data: Uint8Array<ArrayBuffer> } | null>;
   writeIcon(file: string, data: Uint8Array<ArrayBuffer>): Promise<void>;
   removeIcon(file: string): Promise<void>;
+  /** アプリの設定のファイル(settings.json。SPEC 6.1)の中身。ファイルが無ければ null */
+  readSettings(): Promise<string | null>;
+  writeSettings(text: string): Promise<void>;
   setTitle(title: string): void;
   /** システムのクリップボードの文字列 */
   readClipboardText(): Promise<string>;

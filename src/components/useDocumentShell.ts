@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { documentName, editCommands, exportCommands, fileCommands } from "../commands";
 import { platform } from "../platform";
 import { openModelManager } from "./ModelManager/managerStore";
+import { openSettings } from "./Settings/settingsOpen";
 import {
   recentFilesStore,
   topologyStore,
@@ -48,6 +49,7 @@ export function useDocumentShell(): void {
         setView(toggledView(view, option));
       },
       openModelManager,
+      openSettings,
       group: () => runGroupShortcut(false, document.activeElement),
       ungroup: () => runGroupShortcut(true, document.activeElement),
     });
@@ -83,7 +85,11 @@ export function useDocumentShell(): void {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === "s") {
+      if (key === "," && !e.shiftKey) {
+        // 設定画面(SPEC 6.1)
+        e.preventDefault();
+        openSettings();
+      } else if (key === "s") {
         e.preventDefault();
         void (e.shiftKey ? fileCommands.saveAs() : fileCommands.save());
       } else if (key === "o" && !e.shiftKey) {

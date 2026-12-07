@@ -26,6 +26,9 @@
           "path": "$DATA/Constella"
         },
         {
+          "path": "$DATA/Constella/settings.json"
+        },
+        {
           "path": "$DATA/Constella/models"
         },
         {
