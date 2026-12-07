@@ -1,5 +1,5 @@
-// 文書まわりのアプリ全体の処理: ウィンドウタイトル、メニューバー(最近使った項目と、「表示」メニューのチェックを含む)、
-// 閉じる前の確認、メニューバーが無い環境(ブラウザ)での保存などのショートカット。
+// 文書まわりのアプリ全体の処理: ウィンドウタイトル、メニューバー(最近使った項目と、「表示」メニューのチェックと、
+// キー割り当てを含む)、閉じる前の確認。メニューバーが無い環境(ブラウザ)のショートカットは shortcuts.ts が受ける。
 
 import { useEffect } from "react";
 import { documentName, editCommands, exportCommands, fileCommands } from "../commands";
@@ -8,15 +8,15 @@ import { openModelManager } from "./ModelManager/managerStore";
 import { openSettings } from "./Settings/settingsOpen";
 import {
   recentFilesStore,
+  settingsStore,
   topologyStore,
   uiStore,
   useTopology,
-  VIEW_LAYERS,
   type ViewOptions,
 } from "../store";
 import { recentLabels } from "../store/recentFiles";
-import { keyPlace } from "./editKeys";
-import { runGroupShortcut } from "./shortcuts";
+import { keyBindings } from "../core";
+import { runGroupShortcut } from "./keyCommands";
 import { toggledView, viewMenuState } from "./viewMenu";
 
 export function useDocumentShell(): void {
@@ -27,6 +27,17 @@ export function useDocumentShell(): void {
   useEffect(() => {
     platform.setTitle(`${documentName(filePath)}${dirty ? "(未保存)" : ""} — Constella`);
   }, [filePath, dirty]);
+
+  // メニューのショートカットを、キー割り当て(SPEC 6.1)に合わせる。メニューを作る前に渡しておき、
+  // 設定が変わるたびに付け替える
+  useEffect(() => {
+    const update = (keys: Parameters<typeof keyBindings>[0]) =>
+      void platform.setMenuKeys(keyBindings(keys));
+    update(settingsStore.getState().settings.keys);
+    return settingsStore.subscribe((state, prev) => {
+      if (state.settings.keys !== prev.settings.keys) update(state.settings.keys);
+    });
+  }, []);
 
   useEffect(() => {
     void platform.setupMenu({
@@ -78,37 +89,5 @@ export function useDocumentShell(): void {
     return recentFilesStore.subscribe((state, prev) => {
       if (state.paths !== prev.paths) update(state.paths);
     });
-  }, []);
-
-  useEffect(() => {
-    if (platform.hasNativeMenu) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
-      const key = e.key.toLowerCase();
-      if (key === "," && !e.shiftKey) {
-        // 設定画面(SPEC 6.1)
-        e.preventDefault();
-        openSettings();
-      } else if (key === "s") {
-        e.preventDefault();
-        void (e.shiftKey ? fileCommands.saveAs() : fileCommands.save());
-      } else if (key === "o" && !e.shiftKey) {
-        e.preventDefault();
-        void fileCommands.open();
-      } else if (key === "e") {
-        e.preventDefault();
-        void exportCommands.exportImage(e.shiftKey ? "png" : "svg");
-      } else if (key === "g" && keyPlace(e.target) === "other") {
-        // ⌘G・⇧⌘G(SPEC 7.5)。YAML エディタと入力欄では、エディタ・ブラウザの動作に任せる
-        e.preventDefault();
-        runGroupShortcut(e.shiftKey, e.target instanceof Element ? e.target : null);
-      } else if (/^[0-3]$/.test(key) && !e.shiftKey) {
-        // 表示レイヤー: ⌘0 = すべて、⌘1〜⌘3 = L1〜L3
-        e.preventDefault();
-        uiStore.getState().setLayer(VIEW_LAYERS[Number(key)]);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 }

@@ -11,6 +11,7 @@ import {
   removeGroupMembers,
 } from "../../core";
 import { topologyStore, useTopology } from "../../store";
+import { keyLabel, useKeyBindings, withKey } from "../keyCommands";
 
 const titleOf = (group: Group) => groupTitle(group) || "(ID なし)";
 
@@ -20,6 +21,7 @@ export function DeviceGroupList({ device }: { device: Device }) {
   const store = topologyStore.getState();
   const joined = groupsOfDevice(topology, device.id);
   const others = topology.groups.filter((g) => !g.members.includes(device.id));
+  const groupKey = useKeyBindings().group;
 
   return (
     <section className="inspector-section">
@@ -28,7 +30,7 @@ export function DeviceGroupList({ device }: { device: Device }) {
         <button
           type="button"
           className="inspector-button"
-          title="このデバイスでグループを作る(⌘G)"
+          title={withKey("このデバイスでグループを作る", groupKey)}
           onClick={() => editCommands.group()}
         >
           ＋ 新しいグループ
@@ -86,6 +88,7 @@ export function DeviceGroupList({ device }: { device: Device }) {
 /** 図のすべてのグループ(枠を出していないグループや、メンバーが空のグループも選べるように) */
 export function TopologyGroupList() {
   const groups = useTopology((s) => s.topology.groups);
+  const groupKeyLabel = keyLabel(useKeyBindings().group);
   return (
     <section className="inspector-section">
       <div className="inspector-section-head">
@@ -110,7 +113,10 @@ export function TopologyGroupList() {
         ))}
       </ul>
       {groups.length === 0 && (
-        <p className="muted">グループはまだありません。機器を選んで ⌘G で作れます</p>
+        <p className="muted">
+          グループはまだありません。機器を選んで{" "}
+          {groupKeyLabel === undefined ? "「グループにする」" : groupKeyLabel} で作れます
+        </p>
       )}
     </section>
   );

@@ -58,4 +58,24 @@ describe("アプリの設定(SPEC 6.1 の設定画面)", () => {
       toolbar: { hidden: [] },
     });
   });
+
+  it("キーは操作ごとに読み、読めないキー・割り当てられないキー・知らない操作は捨てる。変えた操作だけを書く", () => {
+    const { settings } = parseSettings(
+      JSON.stringify({
+        keys: {
+          exportPdf: "Shift+Mod+p",
+          newFile: null,
+          save: "Mod+C",
+          open: "Cmd+O",
+          launch: "Mod+L",
+        },
+      }),
+    );
+    expect(settings.keys).toEqual({ newFile: null, exportPdf: "Mod+Shift+P" });
+    expect(JSON.parse(serializeSettings(settings))).toEqual({
+      version: 1,
+      toolbar: { hidden: [] },
+      keys: { newFile: null, exportPdf: "Mod+Shift+P" },
+    });
+  });
 });

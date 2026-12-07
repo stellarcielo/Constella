@@ -109,6 +109,58 @@
   height: 10px;
 }
 
+/* キー割り当て(操作の名前・キー・ボタン) */
+/* 列の幅は決めておく(まとまりごとの表で、列をそろえるため) */
+.settings-keys {
+  display: grid;
+  grid-template-columns: 1fr 140px 156px;
+  gap: 4px 10px;
+  align-items: center;
+}
+
+.settings-key-row {
+  display: contents;
+}
+
+.settings-key {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+}
+
+.settings-key.none {
+  color: var(--text-muted);
+}
+
+.settings-key.recording {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  font-size: 12px;
+}
+
+.settings-key-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.settings-key-actions .dialog-button {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.settings-key-message {
+  grid-column: 1 / -1;
+  color: var(--error);
+  font-size: 12px;
+}
+
 .settings-panel-actions {
   display: flex;
   justify-content: flex-end;

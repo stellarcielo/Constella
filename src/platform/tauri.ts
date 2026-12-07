@@ -17,7 +17,7 @@ import {
   writeFile,
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
-import { isIconImageName } from "../core";
+import { isIconImageName, type KeyBindings, type KeyCommandId, menuAccelerator } from "../core";
 import {
   basename,
   type ImageFormat,
@@ -97,6 +97,29 @@ async function applyViewMenu(): Promise<void> {
   for (const [option, item] of items.options) await item.setChecked(state.options[option]);
   // 長い名前は、IF 名を出している間だけ選べる(ツールバーと同じ)
   await items.options.get("longIfNames")?.setEnabled(state.options.showIfLabels);
+}
+
+// キー割り当て(SPEC 6.1)を付けるメニューの項目(setupMenu で作り、setMenuKeys でショートカットを付け替える)。
+// メニューを作り終える前に届いたキーは覚えておき、作り終えたら付ける
+const keyItems = new Map<KeyCommandId, MenuItem | CheckMenuItem>();
+let menuKeys: KeyBindings | undefined;
+let menuKeysSuspended = false;
+/** 付け替えは 1 回ずつ順に行う */
+let menuKeysUpdate: Promise<void> = Promise.resolve();
+
+function refreshMenuKeys(): Promise<void> {
+  menuKeysUpdate = menuKeysUpdate
+    .then(async () => {
+      const keys = menuKeys;
+      if (!keys) return;
+      for (const [id, item] of keyItems) {
+        const key = keys[id];
+        const accelerator = menuKeysSuspended || key === null ? undefined : menuAccelerator(key);
+        await item.setAccelerator(accelerator ?? null);
+      }
+    })
+    .catch((e: unknown) => console.error("メニューのショートカットを付けられませんでした", e));
+  return menuKeysUpdate;
 }
 
 // メニューの「最近使った項目を開く」(setupMenu で作り、setRecentFiles で中身を入れ替える)
@@ -270,13 +293,20 @@ export const tauriPlatform: Platform = {
     const separator = () => PredefinedMenuItem.new({ item: "Separator" });
     const command = (text: string, accelerator: string, action: () => void) =>
       MenuItem.new({ text, accelerator, action });
+    // キー割り当てのある項目(ショートカットは、作り終えてから refreshMenuKeys で付ける)
+    keyItems.clear();
+    const keyed = async (id: KeyCommandId, text: string, action: () => void) => {
+      const item = await MenuItem.new({ text, action });
+      keyItems.set(id, item);
+      return item;
+    };
 
     const app = await Submenu.new({
       text: "Constella",
       items: [
         await PredefinedMenuItem.new({ item: { About: null }, text: "Constella について" }),
         await separator(),
-        await command("設定…", "CmdOrCtrl+,", commands.openSettings),
+        await keyed("openSettings", "設定…", commands.openSettings),
         await separator(),
         await PredefinedMenuItem.new({ item: "Services", text: "サービス" }),
         await separator(),
@@ -293,18 +323,18 @@ export const tauriPlatform: Platform = {
     const file = await Submenu.new({
       text: "ファイル",
       items: [
-        await command("新規", "CmdOrCtrl+N", commands.newFile),
-        await command("開く…", "CmdOrCtrl+O", commands.open),
+        await keyed("newFile", "新規", commands.newFile),
+        await keyed("open", "開く…", commands.open),
         recentMenu,
-        await MenuItem.new({ text: "Proxmox VE から取り込む…", action: commands.importProxmox }),
-        await MenuItem.new({ text: "モデルの管理…", action: commands.openModelManager }),
+        await keyed("importProxmox", "Proxmox VE から取り込む…", commands.importProxmox),
+        await keyed("openModelManager", "モデルの管理…", commands.openModelManager),
         await separator(),
-        await command("保存", "CmdOrCtrl+S", commands.save),
-        await command("別名で保存…", "CmdOrCtrl+Shift+S", commands.saveAs),
+        await keyed("save", "保存", commands.save),
+        await keyed("saveAs", "別名で保存…", commands.saveAs),
         await separator(),
-        await command("SVG として書き出す…", "CmdOrCtrl+E", commands.exportSvg),
-        await command("PNG として書き出す…", "CmdOrCtrl+Shift+E", commands.exportPng),
-        await MenuItem.new({ text: "PDF として書き出す…", action: commands.exportPdf }),
+        await keyed("exportSvg", "SVG として書き出す…", commands.exportSvg),
+        await keyed("exportPng", "PNG として書き出す…", commands.exportPng),
+        await keyed("exportPdf", "PDF として書き出す…", commands.exportPdf),
         await separator(),
         // ウィンドウを閉じる要求になるので、guardClose の確認が働く
         await PredefinedMenuItem.new({ item: "CloseWindow", text: "閉じる" }),
@@ -323,20 +353,20 @@ export const tauriPlatform: Platform = {
         await PredefinedMenuItem.new({ item: "Paste", text: "ペースト" }),
         await PredefinedMenuItem.new({ item: "SelectAll", text: "すべてを選択" }),
         await separator(),
-        await command("グループにする", "CmdOrCtrl+G", commands.group),
-        await command("グループを解除", "CmdOrCtrl+Shift+G", commands.ungroup),
+        await keyed("group", "グループにする", commands.group),
+        await keyed("ungroup", "グループを解除", commands.ungroup),
       ],
     });
     // 表示レイヤー(フェーズ3-3)。ラベルの行とグループの枠をまとめて切り替える。今のレイヤーにチェックを付ける
     const layers = new Map<MenuLayer, CheckMenuItem>();
-    const layer = async (value: MenuLayer, text: string, accelerator: string) => {
+    const layer = async (value: MenuLayer, id: KeyCommandId, text: string) => {
       const item = await CheckMenuItem.new({
         text,
-        accelerator,
         checked: false,
         action: () => commands.showLayer(value),
       });
       layers.set(value, item);
+      keyItems.set(id, item);
       return item;
     };
     // ツールバーの YAML と表示の項目(SPEC 6 章)。入っているものにチェックを付ける
@@ -351,16 +381,17 @@ export const tauriPlatform: Platform = {
           action: () => commands.toggleView(option),
         });
         options.set(option, item);
+        keyItems.set(option, item);
         optionGroups.push(item);
       }
     }
     const view = await Submenu.new({
       text: "表示",
       items: [
-        await layer("all", "すべてのレイヤー", "CmdOrCtrl+0"),
-        await layer("l1", "L1(物理)", "CmdOrCtrl+1"),
-        await layer("l2", "L2(データリンク)", "CmdOrCtrl+2"),
-        await layer("l3", "L3(ネットワーク)", "CmdOrCtrl+3"),
+        await layer("all", "layerAll", "すべてのレイヤー"),
+        await layer("l1", "layerL1", "L1(物理)"),
+        await layer("l2", "layerL2", "L2(データリンク)"),
+        await layer("l3", "layerL3", "L3(ネットワーク)"),
         ...optionGroups,
         await separator(),
         await PredefinedMenuItem.new({ item: "Fullscreen", text: "フルスクリーンにする" }),
@@ -387,11 +418,22 @@ export const tauriPlatform: Platform = {
     await help.setAsHelpMenuForNSApp();
     await refreshRecentMenu();
     await applyViewMenu();
+    await refreshMenuKeys();
   },
 
   setRecentFiles(files) {
     recentFiles = files;
     return refreshRecentMenu();
+  },
+
+  setMenuKeys(bindings) {
+    menuKeys = bindings;
+    return refreshMenuKeys();
+  },
+
+  suspendMenuKeys(suspended) {
+    menuKeysSuspended = suspended;
+    return refreshMenuKeys();
   },
 
   setViewMenu(state) {

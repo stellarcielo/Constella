@@ -84,6 +84,27 @@ describe("設定のストア(SPEC 6.1)", () => {
     ]);
   });
 
+  it("キーを割り当てる。ほかの操作の同じキーは外し、既定と同じになった操作は書かない", async () => {
+    const { store, writes } = setup(null);
+    store.getState().assignKey("exportPdf", "Mod+P");
+    expect(store.getState().settings.keys).toEqual({ exportPdf: "Mod+P" });
+    // PNG の ⇧⌘E を PDF に付け替える
+    store.getState().assignKey("exportPdf", "Mod+Shift+E");
+    expect(store.getState().settings.keys).toEqual({ exportPng: null, exportPdf: "Mod+Shift+E" });
+    // PNG を既定のキーに戻すと、PDF はキーなし(既定と同じなので書かない)
+    store.getState().assignKey("exportPng", "Mod+Shift+E");
+    expect(store.getState().settings.keys).toEqual({});
+    store.getState().assignKey("newFile", null);
+    expect(store.getState().settings.keys).toEqual({ newFile: null });
+    store.getState().resetKeys();
+    expect(store.getState().settings.keys).toEqual({});
+    await flush();
+    expect(JSON.parse(writes[writes.length - 1] ?? "")).toEqual({
+      version: 1,
+      toolbar: { hidden: [] },
+    });
+  });
+
   it("読めないファイルは既定の設定で動き、変えるまで書き換えない", async () => {
     const { store, writes } = setup("{ broken");
     await store.getState().reload();

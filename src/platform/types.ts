@@ -1,5 +1,7 @@
 // OS(実行環境)に関わる処理の窓口。Tauri 版とブラウザ版を差し替えられるようにする。
 
+import type { KeyBindings } from "../core";
+
 /** メニューバーから呼ぶ操作 */
 export interface MenuCommands {
   newFile(): void;
@@ -122,6 +124,13 @@ export interface Platform {
   setupMenu(commands: MenuCommands): Promise<void>;
   /** メニューの「最近使った項目を開く」の中身を入れ替える(新しく使った順) */
   setRecentFiles(files: RecentFileItem[]): Promise<void>;
+  /**
+   * メニューのショートカットを、キー割り当て(SPEC 6.1)に合わせる。⌘・⌃ を使うキーだけをメニューに付ける。
+   * メニューを作る前に呼んでもよい(作り終えたら合わせる)
+   */
+  setMenuKeys(bindings: KeyBindings): Promise<void>;
+  /** キーを割り当てている間(設定画面)、メニューのショートカットを止める(押したキーをメニューに取られないように) */
+  suspendMenuKeys(suspended: boolean): Promise<void>;
   /** 「表示」メニューのチェックを、今の表示に合わせる */
   setViewMenu(state: ViewMenuState): Promise<void>;
 }

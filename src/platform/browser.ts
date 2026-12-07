@@ -190,4 +190,9 @@ export const browserPlatform: Platform = {
   async setRecentFiles() {},
 
   async setViewMenu() {},
+
+  // メニューバーが無いので、キーはすべてアプリ側(shortcuts.ts)で受ける
+  async setMenuKeys() {},
+
+  async suspendMenuKeys() {},
 };

@@ -4,7 +4,7 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { editCommands } from "../../commands";
-import { bundleLinks, unbundleLinks } from "../../core";
+import { bundleLinks, type KeyCommandId, unbundleLinks } from "../../core";
 import { type MenuTarget, topologyStore, uiStore, useTopology, useUi } from "../../store";
 import {
   contextMenuItems,
@@ -17,10 +17,19 @@ import {
   selectedMovedJumpKeys,
 } from "./menus";
 import { placeNote } from "../Canvas/placeNote";
+import { keyLabel, useKeyBindings } from "../keyCommands";
 import "./ContextMenu.css";
 
 /** 画面の端から離す量 */
 const MARGIN = 8;
+
+/** キー割り当てのある、右クリックのメニューの操作 */
+const KEYED_ACTIONS: Partial<Record<MenuAction, KeyCommandId>> = {
+  group: "group",
+  ungroup: "ungroup",
+  autoArrange: "autoArrange",
+  resetAllLabels: "resetLabels",
+};
 
 export function ContextMenu() {
   const menu = useUi((s) => s.contextMenu);
@@ -32,6 +41,7 @@ function MenuPopup() {
   const menu = useUi((s) => s.contextMenu);
   const topology = useTopology((s) => s.topology);
   const selection = useTopology((s) => s.selection);
+  const keys = useKeyBindings();
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: menu?.x ?? 0, top: menu?.y ?? 0 });
   const [active, setActive] = useState(-1);
@@ -69,7 +79,12 @@ function MenuPopup() {
   }, []);
 
   if (!menu) return null;
-  const entries = contextMenuItems(menu.target, topology, selection);
+  // キー割り当て(SPEC 6.1)のある操作は、今のキーを出す
+  const entries = contextMenuItems(menu.target, topology, selection).map((entry) => {
+    if (isSeparator(entry)) return entry;
+    const id = KEYED_ACTIONS[entry.action];
+    return id === undefined ? entry : { ...entry, shortcut: keyLabel(keys[id]) };
+  });
   const run = (item: MenuItem) => {
     uiStore.getState().closeContextMenu();
     runMenuAction(item.action, menu.target);

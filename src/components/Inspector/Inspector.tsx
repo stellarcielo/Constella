@@ -19,6 +19,7 @@ import {
 } from "../../core";
 import { topologyStore, useTopology } from "../../store";
 import { useIfNameFormatter } from "../ifNames";
+import { useKeyBindings, withKey } from "../keyCommands";
 import { BridgeInspector } from "./BridgeInspector";
 import { DeviceInspector } from "./DeviceInspector";
 import { CommitInput, CommitTextarea, Field } from "./fields";
@@ -103,6 +104,7 @@ function SelectionSummary({
   const catalog = useTopology((s) => s.catalog);
   const selected = useTopology((s) => s.selection.links);
   const show = useIfNameFormatter();
+  const groupKey = useKeyBindings().group;
   const edit = topologyStore.getState().edit;
   const problem = bundleProblem(topology, selected);
   const linksOnly = devices + bridges === 0;
@@ -128,7 +130,7 @@ function SelectionSummary({
           <button
             type="button"
             className="inspector-button"
-            title="選んだデバイスでグループを作る(⌘G)"
+            title={withKey("選んだデバイスでグループを作る", groupKey)}
             onClick={() => editCommands.group()}
           >
             グループにする

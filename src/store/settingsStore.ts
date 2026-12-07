@@ -4,7 +4,12 @@
 import { createStore } from "zustand/vanilla";
 import {
   type AppSettings,
+  DEFAULT_KEYS,
   DEFAULT_SETTINGS,
+  KEY_COMMAND_IDS,
+  type KeyCommandId,
+  type KeyOverrides,
+  keyBindings,
   MEDIA,
   type Media,
   type MediaColors,
@@ -35,6 +40,13 @@ export interface SettingsState {
   setLinkColor(media: Media, color: string | undefined): void;
   /** 線の色をすべて既定に戻す */
   resetLinkColors(): void;
+  /**
+   * 操作にキーを割り当てる(null はキーなし)。ほかの操作に同じキーがあれば、そちらはキーなしにする
+   * (付け替え)。ファイルには、既定と違う操作だけを書く
+   */
+  assignKey(id: KeyCommandId, key: string | null): void;
+  /** キーをすべて既定に戻す */
+  resetKeys(): void;
 }
 
 export function createSettingsStore(io: SettingsIo) {
@@ -113,6 +125,23 @@ export function createSettingsStore(io: SettingsIo) {
 
       resetLinkColors() {
         update((settings) => ({ ...settings, linkColors: {} }));
+      },
+
+      assignKey(id, key) {
+        update((settings) => {
+          const wanted = keyBindings(settings.keys);
+          if (key !== null) {
+            for (const other of KEY_COMMAND_IDS) if (wanted[other] === key) wanted[other] = null;
+          }
+          wanted[id] = key;
+          const keys: KeyOverrides = {};
+          for (const c of KEY_COMMAND_IDS) if (wanted[c] !== DEFAULT_KEYS[c]) keys[c] = wanted[c];
+          return { ...settings, keys };
+        });
+      },
+
+      resetKeys() {
+        update((settings) => ({ ...settings, keys: {} }));
       },
     };
   });

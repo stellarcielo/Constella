@@ -1,10 +1,12 @@
-// アプリ全体のキーボードショートカット。
+// アプリ全体のキーボードショートカット。Esc と編集のキー(editKeys.ts)と、キー割り当て(SPEC 6.1)の操作。
 
 import { useEffect } from "react";
 import { editCommands } from "../commands";
+import { appKeyCommand, keyFromStroke } from "../core";
+import { platform } from "../platform";
 import { topologyStore, uiStore } from "../store";
 import { type EditAction, editActionFor, keyPlace } from "./editKeys";
-import { searchInYaml } from "./YamlEditor/yamlSearch";
+import { currentBindings, IS_MAC, KEY_COMMANDS } from "./keyCommands";
 
 /** 文字を入力している最中か(入力欄で C を打っても接続モードにしないため) */
 export function isTyping(target: EventTarget | null): boolean {
@@ -39,18 +41,21 @@ function runEditKey(e: KeyboardEvent, action: EditAction): void {
 }
 
 /**
- * ⌘G(グループにする)・⇧⌘G(グループを解除)。SPEC 7.5。
- * YAML エディタでは今までどおり「次を検索」「前を検索」、入力欄と確認ダイアログの間は何もしない
+ * 押したキーに割り当てた操作を呼ぶ。アプリ版では、メニューにある操作の ⌘・⌃ のキーはメニューが受けるので、
+ * ここでは受けない。⌘・⌃ を使わないキー(C など)は、文字を入力している間と確認ダイアログの間は効かない
  */
-export function runGroupShortcut(ungroup: boolean, target: Element | null): void {
-  const place = keyPlace(target);
-  if (place === "yaml") {
-    searchInYaml(target, ungroup ? "previous" : "next");
-    return;
-  }
-  if (place === "input" || document.querySelector("[aria-modal]")) return;
-  if (ungroup) editCommands.ungroup();
-  else editCommands.group();
+function runKeyCommand(e: KeyboardEvent): void {
+  const key = keyFromStroke(e, IS_MAC);
+  if (key === undefined) return;
+  const id = appKeyCommand(currentBindings(), key, {
+    inMenu: (command) => KEY_COMMANDS[command].menu,
+    nativeMenu: platform.hasNativeMenu,
+    typing: isTyping(e.target),
+    modal: document.querySelector("[aria-modal]") !== null,
+  });
+  if (id === undefined) return;
+  e.preventDefault();
+  KEY_COMMANDS[id].run(e.target instanceof Element ? e.target : null);
 }
 
 export function useShortcuts(): void {
@@ -66,11 +71,7 @@ export function useShortcuts(): void {
         runEditKey(e, action);
         return;
       }
-      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "c" || e.key === "C") {
-        e.preventDefault();
-        uiStore.getState().toggleConnectMode();
-      }
+      runKeyCommand(e);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

@@ -1,11 +1,27 @@
 // 設定画面(SPEC 6.1)。「Constella」メニューの「設定…」(⌘,)で開く。タブで分け、変えるとすぐ反映して保存する。
 
-import { useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
-import { LINE_DASHES, MEDIA, type Media, mediaLine } from "../../core";
+import {
+  commandForKey,
+  DEFAULT_KEYS,
+  formatKey,
+  isReservedKey,
+  KEY_COMMAND_IDS,
+  type KeyCommandId,
+  keyFromStroke,
+  LINE_DASHES,
+  MEDIA,
+  type Media,
+  mediaLine,
+  RESERVED_KEYS,
+} from "../../core";
+import { platform } from "../../platform";
 import { settingsStore, useSettings } from "../../store";
 import { ColorSwatches } from "../ColorSwatches/ColorSwatches";
+import { askDialog } from "../Dialog/dialogs";
+import { IS_MAC, KEY_COMMANDS, KEY_GROUPS, keyLabel, useKeyBindings } from "../keyCommands";
 import { TOOLBAR_ITEM_GROUPS } from "../Toolbar/toolbarItems";
 import { closeSettings, settingsDialogStore } from "./settingsOpen";
 import "../Dialog/ConfirmDialog.css";
@@ -19,6 +35,7 @@ export function SettingsHost() {
 const TABS = [
   { id: "toolbar", label: "ツールバー" },
   { id: "linkColors", label: "線の色" },
+  { id: "keys", label: "キー割り当て" },
 ] as const;
 type SettingsTab = (typeof TABS)[number]["id"];
 
@@ -76,6 +93,7 @@ function SettingsDialog() {
         >
           {tab === "toolbar" && <ToolbarSettings />}
           {tab === "linkColors" && <LinkColorSettings />}
+          {tab === "keys" && <KeySettings />}
         </div>
         <div className="dialog-actions">
           <button type="button" className="dialog-button primary" onClick={closeSettings}>
@@ -182,6 +200,157 @@ function LinkColorSettings() {
           className="dialog-button"
           disabled={Object.keys(colors).length === 0}
           onClick={resetLinkColors}
+        >
+          既定に戻す
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** 割り当てられないキーの説明(設定画面の下に出す) */
+const RESERVED_TEXT = [
+  ...RESERVED_KEYS.map((key) => formatKey(key, IS_MAC)),
+  "Delete",
+  "Esc",
+  "Enter",
+  "Tab",
+  "Space",
+  "矢印",
+].join(" ");
+
+/**
+ * 操作ごとのキー。「変更」を押してからキーを押すと割り当てる(Esc でやめる)。ほかの操作のキーなら、
+ * 付け替えるかを聞く。キーを押している間は、メニューのショートカットを止める(メニューに取られないように)
+ */
+function KeySettings() {
+  const keys = useKeyBindings();
+  const overrides = useSettings((s) => s.settings.keys);
+  const [recording, setRecording] = useState<KeyCommandId | null>(null);
+  const [message, setMessage] = useState<string>();
+
+  useEffect(() => {
+    if (recording === null) return;
+    void platform.suspendMenuKeys(true);
+    return () => void platform.suspendMenuKeys(false);
+  }, [recording]);
+
+  const assign = async (id: KeyCommandId, key: string | null) => {
+    const other = key === null ? undefined : commandForKey(keys, key);
+    if (key !== null && other !== undefined && other !== id) {
+      const choice = await askDialog({
+        title: "キーがぶつかっています",
+        message: `${formatKey(key, IS_MAC)} は「${KEY_COMMANDS[other].label}」に割り当て済みです。「${KEY_COMMANDS[id].label}」に付け替えますか?(「${KEY_COMMANDS[other].label}」はキーなしになります)`,
+        actions: [{ value: "reassign", label: "付け替える", primary: true }],
+      });
+      if (choice !== "reassign") return;
+    }
+    settingsStore.getState().assignKey(id, key);
+  };
+
+  const onRecordKey = (id: KeyCommandId, e: KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const noModifiers = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+    if (e.key === "Escape" && noModifiers) {
+      setRecording(null);
+      setMessage(undefined);
+      return;
+    }
+    const key = keyFromStroke(e.nativeEvent, IS_MAC);
+    // 修飾キーだけなら、続けて押すキーを待つ
+    if (key === undefined) return;
+    if (isReservedKey(key)) {
+      setMessage(`${formatKey(key, IS_MAC)} は変えられないキーです。ほかのキーを押してください。`);
+      return;
+    }
+    setRecording(null);
+    setMessage(undefined);
+    void assign(id, key);
+  };
+
+  return (
+    <>
+      <p className="settings-description">
+        「変更」を押してから、割り当てたいキーを押します(Esc でやめる)。⌘ や ⌃ を使わないキー(C
+        など)は、文字を入力している間は効きません。
+      </p>
+      {KEY_GROUPS.map(({ group, label }) => (
+        <fieldset key={group} className="settings-group">
+          <legend>{label}</legend>
+          <div className="settings-keys">
+            {KEY_COMMAND_IDS.filter((id) => KEY_COMMANDS[id].group === group).map((id) => {
+              const key = keys[id];
+              return (
+                <div key={id} className="settings-key-row">
+                  <span>{KEY_COMMANDS[id].label}</span>
+                  {recording === id ? (
+                    <button
+                      type="button"
+                      className="settings-key recording"
+                      autoFocus
+                      onKeyDown={(e) => onRecordKey(id, e)}
+                      onBlur={() => {
+                        setRecording(null);
+                        setMessage(undefined);
+                      }}
+                    >
+                      キーを押してください
+                    </button>
+                  ) : (
+                    <kbd className={`settings-key${key === null ? " none" : ""}`}>
+                      {keyLabel(key) ?? "なし"}
+                    </kbd>
+                  )}
+                  <span className="settings-key-actions">
+                    <button
+                      type="button"
+                      className="dialog-button"
+                      disabled={recording === id}
+                      onClick={() => {
+                        setMessage(undefined);
+                        setRecording(id);
+                      }}
+                    >
+                      変更
+                    </button>
+                    {key !== null && (
+                      <button
+                        type="button"
+                        className="dialog-button"
+                        onClick={() => settingsStore.getState().assignKey(id, null)}
+                      >
+                        外す
+                      </button>
+                    )}
+                    {overrides[id] !== undefined && (
+                      <button
+                        type="button"
+                        className="dialog-button"
+                        title={`既定のキー(${keyLabel(DEFAULT_KEYS[id]) ?? "なし"})に戻す`}
+                        onClick={() => void assign(id, DEFAULT_KEYS[id])}
+                      >
+                        既定
+                      </button>
+                    )}
+                  </span>
+                  {recording === id && message && (
+                    <span className="settings-key-message">{message}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
+      <p className="settings-description">変えられないキー: {RESERVED_TEXT}</p>
+      <div className="settings-panel-actions">
+        <button
+          type="button"
+          className="dialog-button"
+          disabled={Object.keys(overrides).length === 0}
+          onClick={() => settingsStore.getState().resetKeys()}
         >
           既定に戻す
         </button>
