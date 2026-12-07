@@ -80,12 +80,21 @@ function fromBase64(text: string): Uint8Array<ArrayBuffer> {
   return data;
 }
 
+/**
+ * 開いたファイルの、開いたときの中身(ファイル名 → 中身)。ブラウザ版の Git の差分表示(SPEC 7.8)では、
+ * Git の代わりに、これと比べる(画面の確認のため)
+ */
+const openedTexts = new Map<string, string>();
+
 export const browserPlatform: Platform = {
   hasNativeMenu: false,
 
   async openTextFile(kind = "topology") {
     const file = await pickFile(kind === "proxmox" ? ".json" : ".yaml,.yml");
-    return file ? { path: file.name, text: await file.text() } : null;
+    if (!file) return null;
+    const text = await file.text();
+    if (kind === "topology") openedTexts.set(file.name, text);
+    return { path: file.name, text };
   },
 
   async readTextFile() {
@@ -146,6 +155,14 @@ export const browserPlatform: Platform = {
 
   async removeIcon(file) {
     storeIcons(Object.fromEntries(Object.entries(loadIcons()).filter(([name]) => name !== file)));
+  },
+
+  async readGitBaseline(filePath) {
+    const text = openedTexts.get(filePath);
+    if (text === undefined) {
+      return { status: "error", detail: "ブラウザ版では、開いたファイルとだけ比べられます" };
+    }
+    return { status: "ok", base: { kind: "opened" }, text };
   },
 
   async readSettings() {

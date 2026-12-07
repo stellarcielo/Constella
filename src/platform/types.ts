@@ -1,6 +1,7 @@
 // OS(実行環境)に関わる処理の窓口。Tauri 版とブラウザ版を差し替えられるようにする。
 
 import type { KeyBindings } from "../core";
+import type { GitBaselineResult } from "./git";
 
 /** メニューバーから呼ぶ操作 */
 export interface MenuCommands {
@@ -107,6 +108,11 @@ export interface Platform {
   chooseIconFile(): Promise<{ name: string; data: Uint8Array<ArrayBuffer> } | null>;
   writeIcon(file: string, data: Uint8Array<ArrayBuffer>): Promise<void>;
   removeIcon(file: string): Promise<void>;
+  /**
+   * Git の差分表示(SPEC 7.8)で比べる相手。filePath のファイルの、前のコミット(HEAD)のときの中身を読む。
+   * knownSha と HEAD が同じなら unchanged を返す。ブラウザ版は、そのファイルを開いたときの中身を返す
+   */
+  readGitBaseline(filePath: string, knownSha?: string): Promise<GitBaselineResult>;
   /** アプリの設定のファイル(settings.json。SPEC 6.1)の中身。ファイルが無ければ null */
   readSettings(): Promise<string | null>;
   writeSettings(text: string): Promise<void>;

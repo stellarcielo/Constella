@@ -1,0 +1,224 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "git",
+  "description": "Git の差分表示(SPEC 7.8)で、開いているファイルの前のコミットの版を読む。読むだけの決まった形の git と xcode-select -p だけを許す(src/platform/git.ts とそろえる。git.scope.test.ts で確かめる)",
+  "windows": ["main"],
+  "platforms": ["macOS"],
+  "permissions": [
+    {
+      "identifier": "shell:allow-execute",
+      "allow": [
+        {
+          "name": "xcode-select",
+          "cmd": "/usr/bin/xcode-select",
+          "args": ["-p"],
+          "sidecar": false
+        },
+        {
+          "name": "git-clt-head",
+          "cmd": "/Library/Developer/CommandLineTools/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            "HEAD^{commit}"
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "git-clt-info",
+          "cmd": "/Library/Developer/CommandLineTools/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%H%x1f%h%x1f%aI%x1f%an%x1f%s",
+            "--end-of-options",
+            {
+              "validator": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
+            },
+            "--"
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "git-clt-blob",
+          "cmd": "/Library/Developer/CommandLineTools/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "cat-file",
+            "blob",
+            "--end-of-options",
+            {
+              "validator": "^[0-9a-f]{40}(?:[0-9a-f]{24})?:\\./[^/\\n\\r\\u0000]+$"
+            }
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "git-xcode-head",
+          "cmd": "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            "HEAD^{commit}"
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "git-xcode-info",
+          "cmd": "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%H%x1f%h%x1f%aI%x1f%an%x1f%s",
+            "--end-of-options",
+            {
+              "validator": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
+            },
+            "--"
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "git-xcode-blob",
+          "cmd": "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "cat-file",
+            "blob",
+            "--end-of-options",
+            {
+              "validator": "^[0-9a-f]{40}(?:[0-9a-f]{24})?:\\./[^/\\n\\r\\u0000]+$"
+            }
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "git-shim-head",
+          "cmd": "/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            "HEAD^{commit}"
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "git-shim-info",
+          "cmd": "/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%H%x1f%h%x1f%aI%x1f%an%x1f%s",
+            "--end-of-options",
+            {
+              "validator": "^[0-9a-f]{40}(?:[0-9a-f]{24})?$"
+            },
+            "--"
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "git-shim-blob",
+          "cmd": "/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "cat-file",
+            "blob",
+            "--end-of-options",
+            {
+              "validator": "^[0-9a-f]{40}(?:[0-9a-f]{24})?:\\./[^/\\n\\r\\u0000]+$"
+            }
+          ],
+          "sidecar": false
+        }
+      ]
+    }
+  ]
+}

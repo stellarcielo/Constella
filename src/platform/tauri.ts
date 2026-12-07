@@ -6,6 +6,7 @@ import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tau
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { Command } from "@tauri-apps/plugin-shell";
 import { dataDir, join } from "@tauri-apps/api/path";
 import {
   exists,
@@ -18,6 +19,7 @@ import {
   writeTextFile,
 } from "@tauri-apps/plugin-fs";
 import { isIconImageName, type KeyBindings, type KeyCommandId, menuAccelerator } from "../core";
+import { createGitAccess, GIT_ENV } from "./git";
 import {
   basename,
   type ImageFormat,
@@ -98,6 +100,21 @@ async function applyViewMenu(): Promise<void> {
   // 長い名前は、IF 名を出している間だけ選べる(ツールバーと同じ)
   await items.options.get("longIfNames")?.setEnabled(state.options.showIfLabels);
 }
+
+// Git の差分表示(SPEC 7.8)。公式 shell プラグインで、capabilities/git.json に書いた決まった形の
+// コマンドだけを動かす(組み立てと判定は git.ts)
+const gitAccess = createGitAccess(async (shape, args) => {
+  const output = await Command.create(shape, args, {
+    env: { ...GIT_ENV },
+    encoding: "raw",
+  }).execute();
+  // 型は Uint8Array だが、Rust から JSON の数の配列で届くので、Uint8Array に直す
+  return {
+    code: output.code,
+    stdout: new Uint8Array(output.stdout),
+    stderr: new Uint8Array(output.stderr),
+  };
+});
 
 // キー割り当て(SPEC 6.1)を付けるメニューの項目(setupMenu で作り、setMenuKeys でショートカットを付け替える)。
 // メニューを作り終える前に届いたキーは覚えておき、作り終えたら付ける
@@ -213,6 +230,10 @@ export const tauriPlatform: Platform = {
 
   async removeUserModel(file) {
     await remove(await join(await userModelsDir(), file));
+  },
+
+  readGitBaseline(filePath, knownSha) {
+    return gitAccess.readBaseline(filePath, knownSha);
   },
 
   async readSettings() {
