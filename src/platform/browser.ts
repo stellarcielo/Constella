@@ -198,6 +198,15 @@ export const browserPlatform: Platform = {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   },
 
+  onWindowFocus(handler) {
+    // ウィンドウ自身のフォーカスだけを受ける
+    const onFocus = (e: FocusEvent) => {
+      if (e.target === window) handler();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  },
+
   async closeWindow() {
     window.close();
   },

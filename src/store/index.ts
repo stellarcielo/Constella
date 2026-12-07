@@ -6,6 +6,7 @@ import { buildCatalog } from "../core";
 import { loadBuiltinModels } from "../library";
 import { platform } from "../platform";
 import { createIconsStore, type IconsState } from "./icons";
+import { createDiffStore, type DiffState } from "./diffStore";
 import { createRecentFilesStore } from "./recentFiles";
 import { createSettingsStore, type SettingsState } from "./settingsStore";
 import { createTopologyStore, type TopologyState } from "./topologyStore";
@@ -55,6 +56,8 @@ export const settingsStore = createSettingsStore({
   write: (text) => platform.writeSettings(text),
 });
 void settingsStore.getState().reload();
+/** Git の差分表示(SPEC 7.8)。アプリには覚えない */
+export const diffStore = createDiffStore();
 
 // 接続モードに入ったら選択を外す(接続モードでは選択できないため)
 uiStore.subscribe((state, prev) => {
@@ -83,7 +86,12 @@ export function useSettings<T>(selector: (state: SettingsState) => T): T {
   return useStore(settingsStore, selector);
 }
 
+export function useDiff<T>(selector: (state: DiffState) => T): T {
+  return useStore(diffStore, selector);
+}
+
 export type { Selection, TopologyState, YamlOrigin } from "./topologyStore";
+export type { DiffBaseline, DiffState, DiffUnavailableReason } from "./diffStore";
 export { autoPositionKey, keepGroupSelection, nodePosition } from "./topologyStore";
 export type {
   BendDrag,

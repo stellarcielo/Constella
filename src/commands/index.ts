@@ -5,10 +5,18 @@ import { choosePdfPage } from "../components/Dialog/pdfPageDialogs";
 import { keyPlace } from "../components/editKeys";
 import { requestGroupLabelFocus } from "../components/Inspector/groupFocus";
 import { platform } from "../platform";
-import { iconsStore, recentFilesStore, settingsStore, topologyStore, uiStore } from "../store";
+import {
+  diffStore,
+  iconsStore,
+  recentFilesStore,
+  settingsStore,
+  topologyStore,
+  uiStore,
+} from "../store";
 import { createEditCommands } from "./edit";
 import { createExportCommands } from "./export";
 import { createFileCommands } from "./files";
+import { createGitDiffCommands } from "./gitDiff";
 import { rasterizeSvg } from "./rasterize";
 
 export const fileCommands = createFileCommands({
@@ -85,6 +93,13 @@ export const exportCommands = createExportCommands({
   rasterize: rasterizeSvg,
   showError,
   choosePdfPage,
+});
+
+/** Git の差分表示(SPEC 7.8)の切り替えと読み直し */
+export const gitDiffCommands = createGitDiffCommands({
+  platform,
+  store: topologyStore,
+  diff: diffStore,
 });
 
 export { documentName } from "./files";

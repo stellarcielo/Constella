@@ -194,7 +194,9 @@ export function createGitAccess(run: GitRun, options: { timeoutMs?: number } = {
     let output: GitRunOutput;
     try {
       output = await exec("xcode-select", ["-p"]);
-    } catch {
+    } catch (e) {
+      // 応答が無いのは「Git が無い」ではなく、読み出しの失敗(ウィンドウに戻るたびに読み直さないように)
+      if (e instanceof GitTimeout) throw e;
       return undefined;
     }
     if (output.code !== 0) return undefined;

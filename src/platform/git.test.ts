@@ -171,6 +171,12 @@ describe("Git から前のコミットの版を読む(SPEC 7.8)", () => {
     expect(fake.calls).toEqual([]);
   });
 
+  it("xcode-select が応答しなければ、no-git ではなく error にする(ウィンドウに戻るたびに読み直さないように)", async () => {
+    const fake = fakeRun({ "xcode-select": "hang" });
+    const result = await createGitAccess(fake.run, { timeoutMs: 10 }).readBaseline(FILE);
+    expect(result).toEqual({ status: "error", detail: "Git の応答がありません" });
+  });
+
   it("応答が無ければ、待つのをやめて error にする", async () => {
     const fake = fakeRun({ ...ok, head: "hang" });
     const result = await createGitAccess(fake.run, { timeoutMs: 10 }).readBaseline(FILE);

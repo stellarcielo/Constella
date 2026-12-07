@@ -125,6 +125,11 @@ export interface Platform {
    * isDirty が true のとき confirm を呼び、false が返ったら閉じない。登録を解除する関数を返す
    */
   guardClose(options: { isDirty(): boolean; confirm(): Promise<boolean> }): () => void;
+  /**
+   * ウィンドウが手前に来た(フォーカスを得た)ときに呼ぶ(Git の差分の読み直し。SPEC 7.8)。
+   * 登録を解除する関数を返す
+   */
+  onWindowFocus(handler: () => void): () => void;
   /** 確認なしでウィンドウを閉じる */
   closeWindow(): Promise<void>;
   setupMenu(commands: MenuCommands): Promise<void>;

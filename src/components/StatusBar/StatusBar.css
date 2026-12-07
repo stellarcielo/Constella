@@ -25,8 +25,68 @@
   flex: 1;
 }
 
+/* 前のコミットとの差分(SPEC 7.8)。幅が足りなければ、エラーの件数より先に差分の文字を「…」で切る */
+.statusbar-diff {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.statusbar-diff-toggle {
+  flex: none;
+  height: 18px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.statusbar-diff-toggle:hover {
+  background: var(--hover);
+}
+
+/* 押してある間は、ツールバーの切り替えと同じ見た目 */
+.statusbar-diff-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.statusbar-diff-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusbar-diff-counts {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.statusbar-diff-other {
+  color: var(--text);
+}
+
+/* 読み上げだけに使う文(見えない) */
+.statusbar-diff-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .statusbar-problems {
   display: flex;
+  flex: none;
   gap: 16px;
   height: 100%;
   padding: 0 6px;

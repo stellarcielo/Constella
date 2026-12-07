@@ -2,6 +2,7 @@
 // ファイル選択画面で選んだパスは、その場で fs の読み書きの許可範囲に加わる(再起動すると消える)。
 
 import { invoke } from "@tauri-apps/api/core";
+import { TauriEvent } from "@tauri-apps/api/event";
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -299,6 +300,26 @@ export const tauriPlatform: Platform = {
       .then((fn) => {
         if (disposed) fn();
         else unlisten = fn;
+      });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  },
+
+  onWindowFocus(handler) {
+    // focus だけを受ける(onFocusChanged は blur も受けて捨てることになる)
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+    getCurrentWindow()
+      .listen(TauriEvent.WINDOW_FOCUS, () => handler())
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch((e: unknown) => {
+        // 登録できなかったら、黙って読み直さなくなるのを避けるため、コンソールに出す
+        console.warn("ウィンドウのフォーカスを受けられません", e);
       });
     return () => {
       disposed = true;

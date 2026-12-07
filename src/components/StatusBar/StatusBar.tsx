@@ -1,8 +1,9 @@
-// 下端のステータスバー: ファイル名 / 未保存の印 / エラーと警告の件数(SPEC 6章)。
-// 件数をクリックすると問題パネルを開け閉めする。
+// 下端のステータスバー: ファイル名 / 未保存の印 / 前のコミットとの差分 / エラーと警告の件数(SPEC 6章)。
+// 件数をクリックすると問題パネルを開け閉めする。差分は「差分」ボタンで出し入れする(SPEC 7.8)。
 
-import { documentName } from "../../commands";
-import { uiStore, useTopology, useUi } from "../../store";
+import { documentName, gitDiffCommands } from "../../commands";
+import { uiStore, useDiff, useTopology, useUi } from "../../store";
+import { diffStatusView } from "./diffStatus";
 import "./StatusBar.css";
 
 export function StatusBar() {
@@ -12,6 +13,21 @@ export function StatusBar() {
   const problemsOpen = useUi((s) => s.problemsOpen);
   const errors = issues.filter((i) => i.severity === "error").length;
   const warnings = issues.length - errors;
+  // セレクタは真偽値か、ストアにある参照だけを返す(毎回新しいオブジェクトを返すと描き直しが止まらない)
+  const diffEnabled = useDiff((s) => s.enabled);
+  const baseline = useDiff((s) => s.baseline);
+  const counts = useDiff((s) => s.counts);
+  const otherSections = useDiff((s) => s.diff?.otherSections);
+  const yamlBroken = useTopology((s) => s.yamlErrors.length > 0);
+  const noValidDiagram = useTopology((s) => s.base === undefined);
+  const view = diffStatusView({
+    enabled: diffEnabled,
+    baseline,
+    counts,
+    otherSections,
+    yamlBroken,
+    noValidDiagram,
+  });
   return (
     <footer className="statusbar">
       <span className="statusbar-file" title={filePath}>
@@ -19,6 +35,23 @@ export function StatusBar() {
       </span>
       {dirty && <span className="statusbar-dirty">● 未保存</span>}
       <span className="statusbar-spacer" />
+      <div className="statusbar-diff" role="group" aria-label="前のコミットとの差分">
+        <button
+          type="button"
+          className="statusbar-diff-toggle"
+          aria-pressed={diffEnabled}
+          title={diffEnabled ? "前のコミットとの差分を消す" : "前のコミットとの差分を出す"}
+          onClick={() => void gitDiffCommands.toggle()}
+        >
+          差分
+        </button>
+        {view && (
+          <span className={`statusbar-diff-status statusbar-diff-${view.tone}`} title={view.title}>
+            <span aria-hidden="true">{view.text}</span>
+            <span className="statusbar-diff-sr">{view.spoken}</span>
+          </span>
+        )}
+      </div>
       <button
         type="button"
         className="statusbar-problems"

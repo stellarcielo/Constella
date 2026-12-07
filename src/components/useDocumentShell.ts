@@ -2,7 +2,13 @@
 // キー割り当てを含む)、閉じる前の確認。メニューバーが無い環境(ブラウザ)のショートカットは shortcuts.ts が受ける。
 
 import { useEffect } from "react";
-import { documentName, editCommands, exportCommands, fileCommands } from "../commands";
+import {
+  documentName,
+  editCommands,
+  exportCommands,
+  fileCommands,
+  gitDiffCommands,
+} from "../commands";
 import { platform } from "../platform";
 import { openModelManager } from "./ModelManager/managerStore";
 import { openSettings } from "./Settings/settingsOpen";
@@ -78,6 +84,9 @@ export function useDocumentShell(): void {
       if (state.view !== prev.view) update(state.view);
     });
   }, []);
+
+  // ウィンドウに戻ったら、Git の差分の前の版を読み直す(ターミナルでコミットしたとき。SPEC 7.8)
+  useEffect(() => platform.onWindowFocus(() => void gitDiffCommands.refresh()), []);
 
   // メニューの「最近使った項目を開く」を、一覧が変わるたびに作り直す
   useEffect(() => {
