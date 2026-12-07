@@ -38,6 +38,7 @@ export * from "./fans";
 export * from "./jumps";
 export * from "./notes";
 export * from "./pdfPage";
+export * from "./diff";
 export * from "./keys";
 export * from "./settings";
 export * from "./snap";

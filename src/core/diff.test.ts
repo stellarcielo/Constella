@@ -1,0 +1,498 @@
+import { describe, expect, it } from "vitest";
+import { builtinCatalog } from "../library";
+import { diffCounts, diffFromText, diffTopologies, type TopologyDiff } from "./diff";
+import { parseTopology } from "./parse";
+import { specExample, testCatalog } from "./testFixtures";
+import { createEmptyTopology } from "./topology";
+import type { Topology } from "./types";
+
+const examples = import.meta.glob<string>("../../examples/*.constella.yaml", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+function load(text: string, catalog = testCatalog): Topology {
+  const result = parseTopology(text, { catalog });
+  if (!result.ok) throw new Error(JSON.stringify(result.issues));
+  return result.topology;
+}
+
+/** 前の版と今の版の YAML を比べる */
+function diffYaml(before: string, after: string): TopologyDiff {
+  return diffTopologies(load(before), load(after));
+}
+
+const base = `constella: 1
+devices:
+  rt1:
+    model: generic-router-4
+    label: Edge
+    interfaces:
+      Gi0/0: { ip: [10.0.0.1/30, 192.0.2.1/24], description: to sw1 }
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      Gi0/1: { mode: trunk, vlans: "10,20" }
+      Gi0/2: { mode: access, vlan: 10 }
+      Te0/25: { transceiver: SFP-10G-SR }
+  srv1: { model: generic-server-2 }
+links:
+  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }
+  - { a: sw1:Gi0/2, b: srv1:eth0, label: mgmt }
+layout:
+  rt1: { x: 0, y: 0 }
+  sw1: { x: 0, y: 200 }
+`;
+
+const empty: TopologyDiff = { devices: [], links: [], otherSections: [] };
+
+describe("2 つの版の差分(SPEC 7.8)", () => {
+  it("同じ図なら差分なし。examples の図も、自分自身と比べると差分なし", () => {
+    expect(diffYaml(base, base)).toEqual(empty);
+    expect(diffYaml(specExample, specExample)).toEqual(empty);
+    const entries = Object.entries(examples);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const [path, text] of entries) {
+      const before = load(text, builtinCatalog());
+      const after = load(text, builtinCatalog());
+      expect(diffTopologies(before, after), path).toEqual(empty);
+    }
+  });
+
+  it("書き方の違いは差分にしない(a/b の順・IF 名の書き方・vlans の書き方・ip の順・トランシーバの大文字小文字・YAML の形とコメント)", () => {
+    const rewritten = `constella: 1
+# コメントを足しても変わらない
+devices:
+  rt1:
+    model: generic-router-4
+    label: Edge
+    interfaces:
+      GigabitEthernet0/0:
+        description: to sw1
+        ip: [192.0.2.1/24, 10.0.0.1/30]
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      gi0/1: { mode: trunk, vlans: "20, 10" }
+      Gi0/2: { mode: access, vlan: 10 }
+      TenGigabitEthernet0/25: { transceiver: sfp-10g-sr }
+  srv1: { model: generic-server-2 }
+links:
+  - { a: sw1:GigabitEthernet0/1, b: rt1:Gi0/0 }
+  - b: srv1:eth0
+    a: sw1:gi0/2
+    label: mgmt
+layout:
+  sw1: { x: 0, y: 200 }
+  rt1: { x: 0, y: 0 }
+`;
+    expect(diffYaml(base, rewritten)).toEqual(empty);
+  });
+
+  it("members と vlan-raw-device は IF 名の書き方と順を問わない。Vlan10 と Vl10 は同じ IF", () => {
+    const before = `constella: 1
+devices:
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      Po1: { type: bond, members: [Gi0/1, Gi0/2] }
+      Vlan10: { type: vlan, vlan-raw-device: Po1, ip: [10.0.10.1/24] }
+`;
+    const after = `constella: 1
+devices:
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      Po1: { type: bond, members: [GigabitEthernet0/2, gi0/1] }
+      Vl10: { type: vlan, vlan-raw-device: po1, ip: [10.0.10.1/24] }
+`;
+    expect(diffYaml(before, after)).toEqual(empty);
+  });
+
+  it("機器の増えた・消えた・変わった。変わった項目は YAML の名前と観点で返す", () => {
+    const after = base
+      .replace("    label: Edge\n", "    label: Edge Router\n")
+      .replace("  srv1: { model: generic-server-2 }\n", "  srv2: { model: generic-server-2 }\n")
+      .replace("  - { a: sw1:Gi0/2, b: srv1:eth0, label: mgmt }\n", "")
+      .replace("sw1:\n    model: generic-l2switch-24", "sw1:\n    model: cisco-c2960-24tt-l");
+    const diff = diffYaml(base, after);
+    expect(diff.devices).toEqual([
+      {
+        kind: "changed",
+        id: "rt1",
+        fields: [{ field: "label", aspect: "annotation", before: "Edge", after: "Edge Router" }],
+        interfaces: [],
+      },
+      {
+        kind: "changed",
+        id: "sw1",
+        fields: [
+          {
+            field: "model",
+            aspect: "logical",
+            before: "generic-l2switch-24",
+            after: "cisco-c2960-24tt-l",
+          },
+        ],
+        interfaces: [],
+      },
+      { kind: "added", id: "srv2", fields: [], interfaces: [] },
+      { kind: "removed", id: "srv1", fields: [], interfaces: [] },
+    ]);
+    // 端の機器が消えたリンクは、消えたリンク
+    expect(diff.links).toEqual([{ kind: "removed", before: 1, fields: [] }]);
+    expect(diffCounts(diff)).toEqual({ added: 1, removed: 2, changed: 2 });
+  });
+
+  it("IF の増えた・消えた・変わった", () => {
+    const after = base
+      .replace("Gi0/2: { mode: access, vlan: 10 }", "Gi0/2: { mode: access, vlan: 20 }")
+      .replace(
+        "      Te0/25: { transceiver: SFP-10G-SR }\n",
+        "      Gi0/3: { description: spare }\n",
+      )
+      .replace("ip: [10.0.0.1/30, 192.0.2.1/24], ", "ip: [10.0.0.1/30], ");
+    const diff = diffYaml(base, after);
+    expect(diff.devices).toEqual([
+      {
+        kind: "changed",
+        id: "rt1",
+        fields: [],
+        interfaces: [
+          {
+            kind: "changed",
+            name: "Gi0/0",
+            fields: [
+              {
+                field: "ip",
+                aspect: "logical",
+                before: ["10.0.0.1/30", "192.0.2.1/24"],
+                after: ["10.0.0.1/30"],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        kind: "changed",
+        id: "sw1",
+        fields: [],
+        interfaces: [
+          {
+            kind: "changed",
+            name: "Gi0/2",
+            fields: [{ field: "vlan", aspect: "logical", before: 10, after: 20 }],
+          },
+          { kind: "added", name: "Gi0/3", fields: [] },
+          { kind: "removed", name: "Te0/25", fields: [] },
+        ],
+      },
+    ]);
+    expect(diff.links).toEqual([]);
+  });
+
+  it("リンクの増えた・消えた・変わった(見た目は style、ラベルは annotation)", () => {
+    const after = base
+      .replace(
+        "  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }\n",
+        "  - { a: rt1:Gi0/0, b: sw1:Gi0/1, color: red, label: uplink }\n",
+      )
+      .replace(
+        "  - { a: sw1:Gi0/2, b: srv1:eth0, label: mgmt }\n",
+        "  - { a: sw1:Gi0/3, b: srv1:eth1 }\n",
+      );
+    const diff = diffYaml(base, after);
+    expect(diff.links).toEqual([
+      {
+        kind: "changed",
+        before: 0,
+        after: 0,
+        matchedBy: "endpoints",
+        fields: [
+          { field: "label", aspect: "annotation", after: "uplink" },
+          { field: "color", aspect: "style", after: "red" },
+        ],
+      },
+      { kind: "added", after: 1, fields: [] },
+      { kind: "removed", before: 1, fields: [] },
+    ]);
+  });
+
+  it("同じ両端のリンクが 2 本あれば、先頭から順に対応させる", () => {
+    const two = base.replace(
+      "  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }\n",
+      "  - { a: rt1:Gi0/0, b: sw1:Gi0/1, label: first }\n  - { a: sw1:Gi0/1, b: rt1:Gi0/0, label: second }\n",
+    );
+    const changed = two.replace("label: second", "label: SECOND");
+    expect(diffYaml(two, changed).links).toEqual([
+      {
+        kind: "changed",
+        before: 1,
+        after: 1,
+        matchedBy: "endpoints",
+        fields: [{ field: "label", aspect: "annotation", before: "second", after: "SECOND" }],
+      },
+    ]);
+    // 1 本消えたら、後ろの 1 本が消えたことにする
+    const one = two.replace("  - { a: sw1:Gi0/1, b: rt1:Gi0/0, label: second }\n", "");
+    expect(diffYaml(two, one).links).toEqual([{ kind: "removed", before: 1, fields: [] }]);
+  });
+
+  it("両端が変わっても、前と今に 1 本ずつだけある同じリンクID なら、1 本の「変わった」にする", () => {
+    const before = base.replace(
+      "  - { a: sw1:Gi0/2, b: srv1:eth0, label: mgmt }",
+      "  - { id: C002, a: sw1:Gi0/2, b: srv1:eth0, label: mgmt }",
+    );
+    const moved = before.replace("a: sw1:Gi0/2, b: srv1:eth0", "a: sw1:Gi0/5, b: srv1:eth0");
+    expect(diffYaml(before, moved).links).toEqual([
+      {
+        kind: "changed",
+        before: 1,
+        after: 1,
+        matchedBy: "link-id",
+        fields: [
+          {
+            field: "ends",
+            aspect: "logical",
+            before: ["srv1:eth0", "sw1:Gi0/2"],
+            after: ["srv1:eth0", "sw1:Gi0/5"],
+          },
+        ],
+      },
+    ]);
+    // リンクID が重複していれば、ID では対応させない
+    const duplicated = moved.replace(
+      "  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }",
+      "  - { id: C002, a: rt1:Gi0/0, b: sw1:Gi0/1 }",
+    );
+    const kinds = diffYaml(before, duplicated).links.map((d) => d.kind);
+    expect(kinds).toEqual(["changed", "added", "removed"]);
+  });
+
+  it("端が不正なリンクは書いてある値で対応させ、変わっていなければ差分にしない。未知のモデルでも比べられる", () => {
+    const bad = `constella: 1
+devices:
+  x1: { model: no-such-model, interfaces: { GI0/1: { vlan: 10 } } }
+  rt1: { model: generic-router-4 }
+links:
+  - { a: bogus, b: rt1:Gi0/0 }
+  - { a: x1:GI0/1, b: rt1:Gi0/1 }
+`;
+    expect(diffYaml(bad, bad)).toEqual(empty);
+    const changed = bad.replace("{ vlan: 10 }", "{ vlan: 20 }").replace("a: bogus", "a: bogus2");
+    const diff = diffYaml(bad, changed);
+    expect(diff.devices).toEqual([
+      {
+        kind: "changed",
+        id: "x1",
+        fields: [],
+        interfaces: [
+          {
+            kind: "changed",
+            name: "GI0/1",
+            fields: [{ field: "vlan", aspect: "logical", before: 10, after: 20 }],
+          },
+        ],
+      },
+    ]);
+    expect(diff.links.map((d) => d.kind)).toEqual(["added", "removed"]);
+  });
+
+  it("読めない値も、同じ項目として比べる。知らない項目は「そのほか」", () => {
+    const before = base.replace(
+      "Gi0/2: { mode: access, vlan: 10 }",
+      "Gi0/2: { mode: access, vlan: ten, cable: cat6 }",
+    );
+    const after = base.replace(
+      "Gi0/2: { mode: access, vlan: 10 }",
+      "Gi0/2: { mode: access, vlan: 10, cable: cat6a }",
+    );
+    const iface = diffYaml(before, after).devices[0]?.interfaces[0];
+    expect(iface).toEqual({
+      kind: "changed",
+      name: "Gi0/2",
+      fields: [
+        { field: "vlan", aspect: "logical", before: "ten", after: 10 },
+        { field: "cable", aspect: "other", before: "cat6", after: "cat6a" },
+      ],
+    });
+  });
+
+  it("位置・グループ・テキスト・meta だけの変更は、機器・リンクの差分にせず、節の名前を返す", () => {
+    const moved = base.replace("rt1: { x: 0, y: 0 }", "rt1: { x: 40, y: 0 }");
+    expect(diffYaml(base, moved)).toEqual({ devices: [], links: [], otherSections: ["layout"] });
+    const more = `${base}  _routing: orthogonal
+groups:
+  - { id: lab, kind: site, members: [rt1, sw1] }
+notes:
+  - { text: memo, x: 10, y: 10 }
+meta: { title: Lab }
+`;
+    expect(diffYaml(base, more).otherSections).toEqual(["groups", "notes", "meta", "layout"]);
+    // 表示の範囲(_viewport)は比べない
+    const viewport = base.replace("layout:\n", "layout:\n  _viewport: { x: 1, y: 2, zoom: 1.5 }\n");
+    expect(diffYaml(base, viewport)).toEqual(empty);
+  });
+
+  it("前の版を YAML として読めなければ ok: false と問題を返す。空の図と比べると、すべて増えた", () => {
+    const after = load(base);
+    const broken = diffFromText("constella: 1\ndevices: [\n", after, { catalog: testCatalog });
+    expect(broken.ok).toBe(false);
+    if (!broken.ok) expect(broken.issues[0]?.code).toBe("yaml-syntax");
+    const noVersion = diffFromText("devices: {}\n", after, { catalog: testCatalog });
+    expect(noVersion.ok).toBe(false);
+
+    const fromEmpty = diffTopologies(createEmptyTopology(), after);
+    expect(diffCounts(fromEmpty)).toEqual({ added: 5, removed: 0, changed: 0 });
+    const ok = diffFromText(base, after, { catalog: testCatalog });
+    expect(ok.ok && ok.diff).toEqual(empty);
+  });
+
+  it("結果は JSON にして戻しても同じ", () => {
+    const after = base.replace("vlan: 10 }", "vlan: 20, extra: { a: [1, 2] } }");
+    const diff = diffYaml(base, after);
+    expect(JSON.parse(JSON.stringify(diff))).toEqual(diff);
+  });
+
+  describe("レビューで見つかった場合", () => {
+    it("同じ両端のリンクが何本かあれば、同じリンクID どうしを先に対応させる", () => {
+      const head = `constella: 1\ndevices:\n  ap1: { model: generic-ap }\n  ap2: { model: generic-ap }\nlinks:\n`;
+      const c1 = "  - { id: C001, a: ap1:wlan0, b: ap2:wlan0, label: first }\n";
+      const c2 = "  - { id: C002, a: ap1:wlan0, b: ap2:wlan0, label: second }\n";
+      // C001 を消した
+      expect(diffYaml(head + c1 + c2, head + c2).links).toEqual([
+        { kind: "removed", before: 0, fields: [] },
+      ]);
+      // 順を入れ替えただけ
+      expect(diffYaml(head + c1 + c2, head + c2 + c1).links).toEqual([]);
+      // ID の無いリンクはそのまま、C001 はつなぎ替え
+      const before = `${head}  - { id: C001, a: ap1:wlan0, b: ap2:wlan0 }\n  - { a: ap1:wlan0, b: ap2:wlan0 }\n`;
+      const after = `${head}  - { a: ap1:wlan0, b: ap2:wlan0 }\n  - { id: C001, a: ap1:eth0, b: ap2:eth0 }\n`;
+      expect(diffYaml(before, after).links).toEqual([
+        {
+          kind: "changed",
+          before: 0,
+          after: 1,
+          matchedBy: "link-id",
+          fields: [
+            {
+              field: "ends",
+              aspect: "logical",
+              before: ["ap1:wlan0", "ap2:wlan0"],
+              after: ["ap1:eth0", "ap2:eth0"],
+            },
+          ],
+        },
+      ]);
+    });
+
+    it("Object の組み込みと同じ名前の知らない項目も、無い側は書いていない値として比べる", () => {
+      const before = "constella: 1\ndevices:\n  rt1: { model: generic-router-4 }\n";
+      const after = "constella: 1\ndevices:\n  rt1: { model: generic-router-4, constructor: x }\n";
+      expect(diffYaml(before, after).devices).toEqual([
+        {
+          kind: "changed",
+          id: "rt1",
+          fields: [{ field: "constructor", aspect: "other", after: "x" }],
+          interfaces: [],
+        },
+      ]);
+      expect(diffYaml(after, before).devices[0]?.fields).toEqual([
+        { field: "constructor", aspect: "other", before: "x" },
+      ]);
+    });
+
+    it("ip・members は順だけを問わず、重複の増減は変わったにする", () => {
+      const ip = "ip: [10.0.0.1/30, 192.0.2.1/24]";
+      const d = diffYaml(
+        base.replace(ip, "ip: [10.0.0.1/30, 10.0.0.1/30]"),
+        base.replace(ip, "ip: [10.0.0.1/30]"),
+      );
+      expect(d.devices[0]?.interfaces[0]?.fields).toEqual([
+        {
+          field: "ip",
+          aspect: "logical",
+          before: ["10.0.0.1/30", "10.0.0.1/30"],
+          after: ["10.0.0.1/30"],
+        },
+      ]);
+      const po = (m: string) =>
+        base.replace("Te0/25: { transceiver: SFP-10G-SR }", `Po1: { type: bond, members: [${m}] }`);
+      expect(
+        diffYaml(po("Gi0/1, Gi0/1"), po("Gi0/1")).devices[0]?.interfaces[0]?.fields.map(
+          (f) => f.field,
+        ),
+      ).toEqual(["members"]);
+      expect(diffYaml(po("Gi0/1, Gi0/2"), po("Gi0/2, Gi0/1"))).toEqual(empty);
+    });
+
+    it("値の種類(無限大と文字)や、書いていない端と ~ の端の違いも変わったにする", () => {
+      const v = (x: string) => base.replace("vlan: 10 }", `vlan: ${x} }`);
+      expect(diffYaml(v(".inf"), v("Infinity")).devices).toHaveLength(1);
+      const l = (x: string) =>
+        base.replace(
+          "- { a: sw1:Gi0/2, b: srv1:eth0, label: mgmt }",
+          `- { ${x}b: srv1:eth0, label: mgmt }`,
+        );
+      expect(diffYaml(l(""), l("a: ~, "))).not.toEqual(empty);
+    });
+
+    it("!!set の値も比べ、中身を並べ替えた配列で返す(要素の順は問わない)", () => {
+      const before = base.replace(
+        "srv1: { model: generic-server-2 }",
+        "srv1: { model: generic-server-2, tags: !!set { a, b } }",
+      );
+      expect(diffYaml(before, before.replace("!!set { a, b }", "!!set { b, a }"))).toEqual(empty);
+      expect(diffYaml(before, before.replace("!!set { a, b }", "!!set { x }")).devices).toEqual([
+        {
+          kind: "changed",
+          id: "srv1",
+          fields: [{ field: "tags", aspect: "other", before: ["a", "b"], after: ["x"] }],
+          interfaces: [],
+        },
+      ]);
+    });
+
+    it("SDN のゾーンの bridge は IF 名の書き方を問わない", () => {
+      const before = `constella: 1
+devices:
+  pve1: { model: generic-hypervisor-4, interfaces: { vmbr0: { type: bridge }, vmbr1: { type: bridge } } }
+sdn:
+  zones:
+    z1: { type: vlan, bridge: vmbr0 }
+`;
+      expect(diffYaml(before, before.replace("bridge: vmbr0 }", "bridge: VMBR0 }"))).toEqual(empty);
+      expect(
+        diffYaml(before, before.replace("bridge: vmbr0 }", "bridge: vmbr1 }")).otherSections,
+      ).toEqual(["sdn"]);
+    });
+
+    it("同じホストの 2 つのブリッジの間の曲げた点は、ブリッジ名の書き方で向きが変わっても同じ", () => {
+      const before = `constella: 1
+devices:
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      vmbr0: { type: bridge }
+      vmbr1: { type: bridge }
+links:
+  - { a: pve1:vmbr0, b: pve1:vmbr1 }
+layout:
+  _bends:
+    pve1:vmbr0 pve1:vmbr1: [{ x: 1, y: 1 }, { x: 2, y: 2 }]
+`;
+      const respelled = before.replace(
+        "      vmbr1: { type: bridge }",
+        "      Vmbr1: { type: bridge }",
+      );
+      expect(diffYaml(before, respelled)).toEqual(empty);
+      // 点の向きを逆にしたのは、本当の変更
+      const reversed = respelled.replace(
+        "[{ x: 1, y: 1 }, { x: 2, y: 2 }]",
+        "[{ x: 2, y: 2 }, { x: 1, y: 1 }]",
+      );
+      expect(diffYaml(before, reversed).otherSections).toEqual(["layout"]);
+    });
+  });
+});
