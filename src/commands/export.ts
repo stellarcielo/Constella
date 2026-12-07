@@ -1,6 +1,7 @@
-// 図を SVG / PNG に書き出す(フェーズ2-4)。SVG は core の renderSvg で作り、PNG はそれを画像にする。
+// 図を SVG / PNG / PDF に書き出す(フェーズ2-4・SPEC 10 章)。SVG は core の renderSvg で作り、PNG はそれを画像にする。
+// PDF は、先に用紙と向きを選んでもらい(choosePdfPage)、用紙に合わせた SVG(pdfPageSvg)を OS の側で PDF にする。
 
-import { allBridges, type GroupKind, renderSvg } from "../core";
+import { allBridges, type GroupKind, type PdfPageOptions, pdfPageSvg, renderSvg } from "../core";
 import { basename, type ImageFormat, type Platform } from "../platform/types";
 import { nodePosition, type TopologyStore } from "../store/topologyStore";
 import { defaultFileName } from "./files";
@@ -9,7 +10,7 @@ import { defaultFileName } from "./files";
 export const PNG_SCALE = 2;
 
 export interface ExportCommandDeps {
-  platform: Pick<Platform, "chooseExportPath" | "writeTextFile" | "writeBinaryFile">;
+  platform: Pick<Platform, "chooseExportPath" | "writeTextFile" | "writeBinaryFile" | "svgToPdf">;
   store: TopologyStore;
   /** ツールバーの表示設定(IF 名・トランシーバ・IP・VLAN・グループ・ゲスト・線をまとめる。書き出しにも反映する) */
   view(): {
@@ -34,6 +35,8 @@ export interface ExportCommandDeps {
     scale: number,
   ): Promise<Uint8Array<ArrayBuffer>>;
   showError(title: string, message: string, details?: string[]): Promise<void>;
+  /** PDF の用紙と向きを選んでもらう(SPEC 10 章)。キャンセルなら null */
+  choosePdfPage(): Promise<PdfPageOptions | null>;
 }
 
 export interface ExportCommands {
@@ -55,6 +58,9 @@ export function createExportCommands(deps: ExportCommandDeps): ExportCommands {
       // 打ち込み中の YAML も反映してから描く
       store.getState().commitYamlDraft();
       const { topology, catalog, autoPositions, filePath } = store.getState();
+      // PDF は、保存先を選ぶ前に用紙と向きを選んでもらう
+      const page = format === "pdf" ? await deps.choosePdfPage() : undefined;
+      if (page === null) return false;
       const path = await platform.chooseExportPath(
         exportFileName(format, topology.meta.title, filePath),
         format,
@@ -73,8 +79,16 @@ export function createExportCommands(deps: ExportCommandDeps): ExportCommands {
       });
       try {
         if (format === "svg") await platform.writeTextFile(path, svg);
-        else
+        else if (format === "png")
           await platform.writeBinaryFile(path, await deps.rasterize(svg, width, height, PNG_SCALE));
+        else {
+          const pdf = pdfPageSvg(
+            svg,
+            { width, height },
+            page ?? { paper: "fit", orientation: "auto" },
+          );
+          await platform.writeBinaryFile(path, await platform.svgToPdf(pdf.svg));
+        }
       } catch (e) {
         await deps.showError("書き出せませんでした", `${basename(path)} に書き出せませんでした。`, [
           String(e),

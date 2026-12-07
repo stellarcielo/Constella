@@ -70,3 +70,51 @@
   border-color: var(--error);
   background: var(--error);
 }
+
+/* PDF の用紙と向き(SPEC 10 章) */
+.pdf-page-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.pdf-page-field {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.pdf-page-field > span,
+.pdf-page-field > legend {
+  float: left;
+  width: 3em;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.pdf-page-field select {
+  padding: 4px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.pdf-page-field label {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.pdf-page-field:disabled label {
+  color: var(--text-muted);
+}
+
+.pdf-page-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}

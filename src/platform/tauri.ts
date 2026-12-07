@@ -1,6 +1,7 @@
 // Tauri(デスクトップアプリ)版。ファイルは公式プラグイン dialog / fs で扱う。
 // ファイル選択画面で選んだパスは、その場で fs の読み書きの許可範囲に加わる(再起動すると消える)。
 
+import { invoke } from "@tauri-apps/api/core";
 import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -38,6 +39,7 @@ const OPEN_FILTERS: Record<OpenFileKind, { name: string; extensions: string[] }[
 const IMAGE_FILTERS: Record<ImageFormat, { name: string; extensions: string[] }[]> = {
   svg: [{ name: "SVG 画像", extensions: ["svg"] }],
   png: [{ name: "PNG 画像", extensions: ["png"] }],
+  pdf: [{ name: "PDF", extensions: ["pdf"] }],
 };
 
 /**
@@ -160,6 +162,11 @@ export const tauriPlatform: Platform = {
     await writeFile(path, data);
   },
 
+  async svgToPdf(svg) {
+    // Rust 側(src-tauri/src/pdf.rs)で、OS の字を埋め込んだ PDF にする
+    return new Uint8Array(await invoke<ArrayBuffer>("svg_to_pdf", { svg }));
+  },
+
   async listUserModels() {
     const dir = await userModelsDir();
     if (!(await exists(dir))) return [];
@@ -280,6 +287,7 @@ export const tauriPlatform: Platform = {
         await separator(),
         await command("SVG として書き出す…", "CmdOrCtrl+E", commands.exportSvg),
         await command("PNG として書き出す…", "CmdOrCtrl+Shift+E", commands.exportPng),
+        await MenuItem.new({ text: "PDF として書き出す…", action: commands.exportPdf }),
         await separator(),
         // ウィンドウを閉じる要求になるので、guardClose の確認が働く
         await PredefinedMenuItem.new({ item: "CloseWindow", text: "閉じる" }),

@@ -1,3 +1,5 @@
+mod pdf;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -7,6 +9,8 @@ pub fn run() {
         // fs プラグインの後に登録する
         .plugin(tauri_plugin_persisted_scope::init())
         .plugin(tauri_plugin_dialog::init())
+        // PDF への書き出し(SPEC 10 章)。SVG を PDF にする
+        .invoke_handler(tauri::generate_handler![pdf::svg_to_pdf])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

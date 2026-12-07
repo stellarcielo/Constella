@@ -17,6 +17,7 @@ function pickFile(accept: string): Promise<File | null> {
 function fileType(path: string): string {
   if (path.endsWith(".svg")) return "image/svg+xml";
   if (path.endsWith(".png")) return "image/png";
+  if (path.endsWith(".pdf")) return "application/pdf";
   return "application/yaml";
 }
 
@@ -103,6 +104,10 @@ export const browserPlatform: Platform = {
 
   async writeBinaryFile(path, data) {
     download(path, new Blob([data], { type: fileType(path) }));
+  },
+
+  async svgToPdf() {
+    throw new Error("PDF への書き出しは、アプリ版でだけ使えます");
   },
 
   async listUserModels() {

@@ -1,6 +1,7 @@
 // アプリ全体で使うファイル操作・編集操作・書き出し。platform・ストア・ダイアログをつなぐ。
 
 import { askDialog } from "../components/Dialog/dialogs";
+import { choosePdfPage } from "../components/Dialog/pdfPageDialogs";
 import { keyPlace } from "../components/editKeys";
 import { requestGroupLabelFocus } from "../components/Inspector/groupFocus";
 import { platform } from "../platform";
@@ -82,6 +83,7 @@ export const exportCommands = createExportCommands({
   iconImages: () => iconsStore.getState().images,
   rasterize: rasterizeSvg,
   showError,
+  choosePdfPage,
 });
 
 export { documentName } from "./files";

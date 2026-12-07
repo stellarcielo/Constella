@@ -16,6 +16,7 @@ export interface MenuCommands {
   /** 図を画像として書き出す */
   exportSvg(): void;
   exportPng(): void;
+  exportPdf(): void;
   /** 「最近使った項目を開く」で選んだファイルを開く */
   openRecent(path: string): void;
   /** 「最近使った項目を開く」の「メニューを消去」 */
@@ -62,8 +63,8 @@ export interface RecentFileItem {
   label: string;
 }
 
-/** 書き出す画像の形式 */
-export type ImageFormat = "svg" | "png";
+/** 書き出す形式(SVG・PNG の画像と、PDF。SPEC 10 章) */
+export type ImageFormat = "svg" | "png" | "pdf";
 
 /**
  * 選んで読み込む・保存するファイルの種類。トポロジの YAML、Proxmox VE の書き出し(JSON。SPEC 4.7)、
@@ -84,6 +85,8 @@ export interface Platform {
   /** 画像の書き出し先を選ぶ。キャンセルなら null */
   chooseExportPath(defaultName: string, format: ImageFormat): Promise<string | null>;
   writeBinaryFile(path: string, data: Uint8Array<ArrayBuffer>): Promise<void>;
+  /** SVG の文字列を PDF にする(1 ページ。1px を 1pt とする。SPEC 10 章)。できない環境ではエラー */
+  svgToPdf(svg: string): Promise<Uint8Array<ArrayBuffer>>;
   /**
    * ユーザーモデル(SPEC 5.2)のフォルダの YAML ファイルを読む。フォルダが無ければ空。
    * file はフォルダの中のファイル名(`<id>.yaml`)

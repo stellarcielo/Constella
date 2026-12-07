@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import type { GroupKind } from "../core";
+import type { GroupKind, PdfPageOptions } from "../core";
 import { specExample, testCatalog } from "../core/testFixtures";
 import { createTopologyStore } from "../store/topologyStore";
 import { createExportCommands, exportFileName, PNG_SCALE } from "./export";
 
-function setup(choose: string | null = "/tmp/out.svg") {
+function setup(
+  choose: string | null = "/tmp/out.svg",
+  page: PdfPageOptions | null = { paper: "fit", orientation: "auto" },
+) {
   const store = createTopologyStore(testCatalog);
   store.getState().openText(specExample, "/docs/lab.constella.yaml");
   const written: { path: string; data: string | Uint8Array }[] = [];
@@ -29,12 +32,16 @@ function setup(choose: string | null = "/tmp/out.svg") {
       writeBinaryFile: vi.fn(async (path: string, data: Uint8Array<ArrayBuffer>) => {
         written.push({ path, data });
       }),
+      svgToPdf: vi.fn(
+        async (svg: string) => new Uint8Array([37, 80, 68, 70, svg.length > 0 ? 1 : 0]),
+      ),
     },
     store,
     view: () => view,
     iconImages: () => new Map<string, string>(),
     rasterize: vi.fn(async () => new Uint8Array([1, 2, 3])),
     showError: vi.fn(async () => {}),
+    choosePdfPage: vi.fn(async () => page),
   };
   return { store, deps, written, view, commands: createExportCommands(deps) };
 }
@@ -110,5 +117,29 @@ describe("exportImage", () => {
     env.store.getState().setYamlDraft(specExample.replace("label: Edge Router", "label: Core"));
     await env.commands.exportImage("svg");
     expect(String(env.written[0]?.data)).toContain(">Core</text>");
+  });
+
+  it("PDF は、先に用紙と向きを選んでもらい、用紙に合わせた SVG を PDF にして書き出す", async () => {
+    const env = setup("/tmp/out.pdf", { paper: "a4", orientation: "landscape" });
+    expect(await env.commands.exportImage("pdf")).toBe(true);
+    expect(env.deps.choosePdfPage).toHaveBeenCalled();
+    expect(env.deps.platform.chooseExportPath).toHaveBeenCalledWith("lab.pdf", "pdf");
+    const [svg] = env.deps.platform.svgToPdf.mock.calls[0];
+    // A4 横(297mm × 210mm)の SVG の中に、図の SVG を入れ子にする
+    expect(svg).toMatch(
+      /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="841.89" height="595.28"/,
+    );
+    expect(svg).toContain(">Edge Router</text>");
+    expect(env.written[0]).toEqual({
+      path: "/tmp/out.pdf",
+      data: new Uint8Array([37, 80, 68, 70, 1]),
+    });
+  });
+
+  it("PDF の用紙を選ぶ画面でキャンセルしたら、保存先を聞かずに何もしない", async () => {
+    const env = setup("/tmp/out.pdf", null);
+    expect(await env.commands.exportImage("pdf")).toBe(false);
+    expect(env.deps.platform.chooseExportPath).not.toHaveBeenCalled();
+    expect(env.written).toEqual([]);
   });
 });

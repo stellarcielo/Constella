@@ -39,6 +39,7 @@ export function useDocumentShell(): void {
       redo: () => editCommands.redo(),
       exportSvg: () => void exportCommands.exportImage("svg"),
       exportPng: () => void exportCommands.exportImage("png"),
+      exportPdf: () => void exportCommands.exportImage("pdf"),
       openRecent: (path) => void fileCommands.openRecent(path),
       clearRecent: () => recentFilesStore.getState().clear(),
       showLayer: (layer) => uiStore.getState().setLayer(layer),
