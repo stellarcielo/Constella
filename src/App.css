@@ -7,9 +7,12 @@
   --text-muted: #646b75;
   --label-bg: rgb(255 255 255 / 0.92);
   --accent: #2f6fde;
+  /* media ごとの線の色(core/render.ts の MEDIA_COLORS と合わせる)。設定で変えた色は、App が html の style に入れる */
   --media-copper: #8c959f;
   --media-fiber: #e8822a;
   --media-dac: #3d7be0;
+  --media-wireless: #8c959f;
+  --media-virtual: #8c959f;
 
   /* リンクの線の決まった色(SPEC 4.3 の color。core/linkStyle.ts の LINK_COLOR_VALUES と合わせる) */
   --link-red: #d1242f;
@@ -82,6 +85,8 @@
     --media-copper: #7d8590;
     --media-fiber: #f0883e;
     --media-dac: #58a6ff;
+    --media-wireless: #7d8590;
+    --media-virtual: #7d8590;
 
     --link-red: #ff7b72;
     --link-orange: #ffa657;

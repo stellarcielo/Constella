@@ -39,4 +39,23 @@ describe("アプリの設定(SPEC 6.1 の設定画面)", () => {
     });
     expect(text.endsWith("}\n")).toBe(true);
   });
+
+  it("線の色は media ごとに読み、読めない色・知らない media は捨てる。変えた media だけを書く", () => {
+    const { settings } = parseSettings(
+      JSON.stringify({
+        linkColors: { dac: "#336699", fiber: "purple", copper: "chartreuse", laser: "red" },
+      }),
+    );
+    expect(settings.linkColors).toEqual({ fiber: "purple", dac: "#336699" });
+    expect(JSON.parse(serializeSettings(settings))).toEqual({
+      version: 1,
+      toolbar: { hidden: [] },
+      linkColors: { fiber: "purple", dac: "#336699" },
+    });
+    // 何も変えていなければ、linkColors は書かない
+    expect(JSON.parse(serializeSettings(DEFAULT_SETTINGS))).toEqual({
+      version: 1,
+      toolbar: { hidden: [] },
+    });
+  });
 });

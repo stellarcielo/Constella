@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { GroupKind, PdfPageOptions } from "../core";
+import type { GroupKind, MediaColors, PdfPageOptions } from "../core";
 import { specExample, testCatalog } from "../core/testFixtures";
 import { createTopologyStore } from "../store/topologyStore";
 import { createExportCommands, exportFileName, PNG_SCALE } from "./export";
@@ -39,6 +39,7 @@ function setup(
     store,
     view: () => view,
     iconImages: () => new Map<string, string>(),
+    mediaColors: vi.fn((): MediaColors => ({})),
     rasterize: vi.fn(async () => new Uint8Array([1, 2, 3])),
     showError: vi.fn(async () => {}),
     choosePdfPage: vi.fn(async () => page),
@@ -77,6 +78,15 @@ describe("exportImage", () => {
     env.view.longIfNames = true;
     await env.commands.exportImage("svg");
     expect(String(env.written[0]?.data)).toContain("GigabitEthernet0/1");
+  });
+
+  it("線の既定の色(設定。SPEC 6.1)を反映する", async () => {
+    const env = setup();
+    env.deps.mediaColors.mockReturnValue({ copper: "#336699" });
+    await env.commands.exportImage("svg");
+    const svg = String(env.written[0]?.data);
+    expect(svg).toContain('stroke="#336699"');
+    expect(svg).not.toContain('stroke="#8c959f"');
   });
 
   it("PNG は SVG を 2 倍で画像にして書き出す", async () => {

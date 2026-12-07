@@ -1,7 +1,14 @@
 // 図を SVG / PNG / PDF に書き出す(フェーズ2-4・SPEC 10 章)。SVG は core の renderSvg で作り、PNG はそれを画像にする。
 // PDF は、先に用紙と向きを選んでもらい(choosePdfPage)、用紙に合わせた SVG(pdfPageSvg)を OS の側で PDF にする。
 
-import { allBridges, type GroupKind, type PdfPageOptions, pdfPageSvg, renderSvg } from "../core";
+import {
+  allBridges,
+  type GroupKind,
+  type MediaColors,
+  type PdfPageOptions,
+  pdfPageSvg,
+  renderSvg,
+} from "../core";
 import { basename, type ImageFormat, type Platform } from "../platform/types";
 import { nodePosition, type TopologyStore } from "../store/topologyStore";
 import { defaultFileName } from "./files";
@@ -27,6 +34,8 @@ export interface ExportCommandDeps {
   };
   /** アイコンの画像(ファイル名 → data: URL。SPEC 5.1)。書き出しに埋め込む */
   iconImages(): ReadonlyMap<string, string>;
+  /** media ごとの線の既定の色(設定。SPEC 6.1) */
+  mediaColors(): MediaColors;
   /** SVG を PNG のバイト列にする(width × height を scale 倍した大きさ) */
   rasterize(
     svg: string,
@@ -76,6 +85,7 @@ export function createExportCommands(deps: ExportCommandDeps): ExportCommands {
         ...deps.view(),
         fallbackPositions,
         iconImages: deps.iconImages(),
+        mediaColors: deps.mediaColors(),
       });
       try {
         if (format === "svg") await platform.writeTextFile(path, svg);

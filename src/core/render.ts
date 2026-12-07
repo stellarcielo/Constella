@@ -69,7 +69,7 @@ import {
 } from "./jumps";
 import {
   commonLook,
-  hasLook,
+  isLinkColor,
   LINE_DASHES,
   type LinkLook,
   linkColorValue,
@@ -88,11 +88,13 @@ import {
   type RouteNode,
 } from "./orthogonal";
 import { vnetTagText } from "./sdn";
+import type { MediaColors } from "./settings";
 import { findModel, resolveLabel, resolveRole } from "./topology";
 import type {
   Endpoint,
   GroupKind,
   GuestKind,
+  LineStyle,
   Media,
   ModelCatalog,
   Position,
@@ -123,6 +125,8 @@ export interface RenderOptions {
   mergeLinks?: boolean;
   /** リンクID(SPEC 4.3)を線の真ん中に描くか(ツールバーの「リンクID」) */
   showLinkIds?: boolean;
+  /** media ごとの線の既定の色(設定の「線の色」。SPEC 6.1)。書いていない media は既定の色 */
+  mediaColors?: MediaColors;
   /** モデルのアイコンの画像(アイコンのフォルダのファイル名 → data: URL。SPEC 5.1)。書き出しに埋め込む */
   iconImages?: ReadonlyMap<string, string>;
   /** 図のまわりの余白 */
@@ -159,13 +163,13 @@ const ROLE_COLORS: Record<Role, string> = {
   generic: "#57606a",
 };
 
-/** media ごとの線の色と種類(Canvas.css と合わせる) */
-const MEDIA_STYLES: Record<Media, string> = {
-  copper: 'stroke="#8c959f"',
-  fiber: 'stroke="#e8822a"',
-  dac: 'stroke="#3d7be0"',
-  wireless: 'stroke="#8c959f" stroke-dasharray="8 5"',
-  virtual: 'stroke="#8c959f" stroke-dasharray="2 4" stroke-linecap="round"',
+/** media ごとの線の既定の色(App.css の --media-* のライトテーマと合わせる)。線の種類は mediaLine で決まる */
+const MEDIA_COLORS: Record<Media, string> = {
+  copper: "#8c959f",
+  fiber: "#e8822a",
+  dac: "#3d7be0",
+  wireless: "#8c959f",
+  virtual: "#8c959f",
 };
 
 /**
@@ -382,30 +386,32 @@ function jumpTagSvg(at: Point, lines: readonly string[], color: string, bounds: 
   );
 }
 
-/** media の線の色(MEDIA_STYLES から) */
-function mediaColor(media: Media): string {
-  return /stroke="([^"]+)"/.exec(MEDIA_STYLES[media])?.[1] ?? THEME.textMuted;
+/** media の線の色。設定(SPEC 6.1)で変えていればその色(決まった色はライトテーマの値)、無ければ既定の色 */
+function mediaColor(media: Media, colors: MediaColors): string {
+  const color = colors[media];
+  return color !== undefined && isLinkColor(color) ? linkColorValue(color) : MEDIA_COLORS[media];
 }
 
-/** 線の色。見た目(SPEC 4.3)に色を書いていればその色、無ければ media の色 */
-function lookColor(media: Media, look: LinkLook): string {
-  return look.color === undefined ? mediaColor(media) : linkColorValue(look.color);
-}
-
-/**
- * 線の太さ・色・種類の属性。見た目(SPEC 4.3)を書いていなければ media のまま(今までと同じ書き方)。
- * まとめた線は太くする
- */
-function strokeAttrs(media: Media, look: LinkLook = {}, merged = false): string {
-  const width = n(linkWidthPx(look.width, merged));
-  if (!hasLook(look)) return `stroke-width="${width}" ${MEDIA_STYLES[media]}`;
-  const line = look.line ?? mediaLine(media);
+/** 線の色と種類の属性 */
+function colorDashAttrs(color: string, line: LineStyle): string {
   const dash = LINE_DASHES[line];
   return (
-    `stroke-width="${width}" stroke="${lookColor(media, look)}"` +
+    `stroke="${color}"` +
     (dash ? ` stroke-dasharray="${dash}"` : "") +
     (line === "dotted" ? ' stroke-linecap="round"' : "")
   );
+}
+
+/** 線の色。見た目(SPEC 4.3)に色を書いていればその色、無ければ media の色 */
+function lookColor(media: Media, look: LinkLook, colors: MediaColors): string {
+  return look.color === undefined ? mediaColor(media, colors) : linkColorValue(look.color);
+}
+
+/** 線の太さ・色・種類の属性。見た目(SPEC 4.3)を書いていない項目は media から決める。まとめた線は太くする */
+function strokeAttrs(media: Media, look: LinkLook, merged: boolean, colors: MediaColors): string {
+  const width = n(linkWidthPx(look.width, merged));
+  const line = look.line ?? mediaLine(media);
+  return `stroke-width="${width}" ${colorDashAttrs(lookColor(media, look, colors), line)}`;
 }
 
 /** ブリッジとホストの間の線(SPEC 7.3) */
@@ -436,6 +442,10 @@ export function renderSvg(
   };
   const padding = options.padding ?? 24;
   const bounds = new Bounds();
+  // 線の既定の色(設定。SPEC 6.1)
+  const colors = options.mediaColors ?? {};
+  const stroke = (media: Media, look: LinkLook = {}, merged = false) =>
+    strokeAttrs(media, look, merged, colors);
 
   // ゲストを隠すときは、ゲストとそこにつながるリンクを描かない(SPEC 7.3)
   const showGuests = options.showGuests ?? true;
@@ -747,7 +757,7 @@ export function renderSvg(
           b: nb,
           points: jumpLine,
           tags,
-          // まとめた線は太くする。線の種類が混ざっていれば、銅線と同じ灰色の実線。
+          // まとめた線は太くする。線の種類が混ざっていれば、銅線の色の実線。
           // 見た目は、まとめた線すべてで同じ項目だけを使う
           media: medias.size === 1 ? [...medias][0] : "copper",
           look: commonLook(members.map((m) => lookOf(m.link))),
@@ -770,7 +780,7 @@ export function renderSvg(
       const medias = new Set(members.map((m) => linkMedia(m.link, t, catalog)));
       const media = medias.size === 1 ? [...medias][0] : "copper";
       const look = commonLook(members.map((m) => lookOf(m.link)));
-      lines.push(`<path d="${path}" fill="none" ${strokeAttrs(media, look, true)}/>`);
+      lines.push(`<path d="${path}" fill="none" ${stroke(media, look, true)}/>`);
       const text = mergeBadge(
         members.map((m) =>
           bundleKey(m.bundle) === undefined ? undefined : bundleName(m.bundle, show),
@@ -783,7 +793,7 @@ export function renderSvg(
       continue;
     }
     lines.push(
-      `<path d="${path}" fill="none" ${strokeAttrs(linkMedia(link, t, catalog), lookOf(link))}/>`,
+      `<path d="${path}" fill="none" ${stroke(linkMedia(link, t, catalog), lookOf(link))}/>`,
     );
     // 線の真ん中に、リンクID(表示するとき)とリンクのラベルを縦に並べる(ID が上)
     const linkId = options.showLinkIds ? link.linkId : undefined;
@@ -812,7 +822,7 @@ export function renderSvg(
     const points = route?.points ?? [from, to];
     for (const p of points) bounds.add(p.x, p.y, p.x, p.y);
     lines.push(
-      `<path d="${polylinePath(points, n)}" fill="none" stroke-width="2" ${MEDIA_STYLES.virtual}/>`,
+      `<path d="${polylinePath(points, n)}" fill="none" stroke-width="2" ${colorDashAttrs(mediaColor("virtual", colors), "dotted")}/>`,
     );
     // VNet の箱からは、ゾーンのブリッジの箱かホストへ、ラベル無しで引く(フェーズ4-6 Q2)
     if (vnet) continue;
@@ -839,11 +849,11 @@ export function renderSvg(
     const media = medias.size === 1 ? [...medias][0] : "copper";
     // 幹の見た目は、幹にまとめた線すべてで同じ項目だけを使う(太さは 1 本ずつの線と同じ)
     const look = commonLook(links.map((m) => lookOf(m.link)));
-    const color = lookColor(media, look);
+    const color = lookColor(media, look, colors);
     for (const part of [shape.trunk, shape.bus]) {
       if (!part) continue;
       for (const p of part) bounds.add(p.x, p.y, p.x, p.y);
-      lines.push(`<path d="${polylinePath(part, n)}" fill="none" ${strokeAttrs(media, look)}/>`);
+      lines.push(`<path d="${polylinePath(part, n)}" fill="none" ${stroke(media, look)}/>`);
     }
     for (const dot of shape.dots) {
       lines.push(`<circle cx="${n(dot.x)}" cy="${n(dot.y)}" r="3.5" fill="${color}"/>`);
@@ -895,9 +905,7 @@ export function renderSvg(
   for (const { id, media, look, merged } of jumpItems) {
     for (const part of Object.values(jumps.stubs.get(id) ?? {})) {
       for (const p of part) bounds.add(p.x, p.y, p.x, p.y);
-      lines.push(
-        `<path d="${polylinePath(part, n)}" fill="none" ${strokeAttrs(media, look, merged)}/>`,
-      );
+      lines.push(`<path d="${polylinePath(part, n)}" fill="none" ${stroke(media, look, merged)}/>`);
     }
   }
   // 札の枠は、札にまとめた線の色(線の種類が混ざっていれば銅線の色。色は、すべての線で同じときだけ)
@@ -908,7 +916,7 @@ export function renderSvg(
     const medias = new Set(members.map((item) => item.media));
     const media = medias.size === 1 ? [...medias][0] : "copper";
     const look = commonLook(members.map((item) => item.look));
-    linkLabels.push(jumpTagSvg(tag.at, text, lookColor(media, look), bounds));
+    linkLabels.push(jumpTagSvg(tag.at, text, lookColor(media, look, colors), bounds));
     obstacles.push({ center: tag.at, ...jumpTagSize(text) });
   }
 

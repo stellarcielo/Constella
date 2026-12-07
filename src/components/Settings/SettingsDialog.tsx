@@ -3,7 +3,9 @@
 import { useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
+import { LINE_DASHES, MEDIA, type Media, mediaLine } from "../../core";
 import { settingsStore, useSettings } from "../../store";
+import { ColorSwatches } from "../ColorSwatches/ColorSwatches";
 import { TOOLBAR_ITEM_GROUPS } from "../Toolbar/toolbarItems";
 import { closeSettings, settingsDialogStore } from "./settingsOpen";
 import "../Dialog/ConfirmDialog.css";
@@ -14,7 +16,10 @@ export function SettingsHost() {
   return open ? <SettingsDialog /> : null;
 }
 
-const TABS = [{ id: "toolbar", label: "ツールバー" }] as const;
+const TABS = [
+  { id: "toolbar", label: "ツールバー" },
+  { id: "linkColors", label: "線の色" },
+] as const;
 type SettingsTab = (typeof TABS)[number]["id"];
 
 function SettingsDialog() {
@@ -70,6 +75,7 @@ function SettingsDialog() {
           aria-labelledby={`${tabsId}-${tab}`}
         >
           {tab === "toolbar" && <ToolbarSettings />}
+          {tab === "linkColors" && <LinkColorSettings />}
         </div>
         <div className="dialog-actions">
           <button type="button" className="dialog-button primary" onClick={closeSettings}>
@@ -112,6 +118,70 @@ function ToolbarSettings() {
           className="dialog-button"
           disabled={hidden.length === 0}
           onClick={resetToolbar}
+        >
+          既定に戻す
+        </button>
+      </div>
+    </>
+  );
+}
+
+const MEDIA_LABELS: Record<Media, string> = {
+  copper: "銅線",
+  fiber: "光",
+  dac: "DAC",
+  wireless: "無線",
+  virtual: "仮想",
+};
+
+/** media ごとの線の既定の色。見本の線は、今の色と線の種類で描く */
+function LinkColorSettings() {
+  const colors = useSettings((s) => s.settings.linkColors);
+  const { setLinkColor, resetLinkColors } = settingsStore.getState();
+  return (
+    <>
+      <p className="settings-description">
+        線の色を、media(線の種類)ごとに選びます。キャンバスと、SVG・PNG・PDF の書き出し、CLI
+        に使います。リンクに色を書いた線は、その色のままです。
+      </p>
+      <div className="settings-media-colors">
+        {MEDIA.map((media) => {
+          const line = mediaLine(media);
+          return (
+            <div key={media} className="settings-media-color">
+              <span className="settings-media-name">
+                {MEDIA_LABELS[media]}
+                <span className="settings-media-key">{media}</span>
+              </span>
+              <svg className="settings-media-sample" viewBox="0 0 48 10" aria-hidden="true">
+                <line
+                  x1="3"
+                  y1="5"
+                  x2="45"
+                  y2="5"
+                  stroke={`var(--media-${media})`}
+                  strokeWidth="2"
+                  strokeDasharray={LINE_DASHES[line]}
+                  strokeLinecap={line === "dotted" ? "round" : undefined}
+                />
+              </svg>
+              <ColorSwatches
+                label={`${MEDIA_LABELS[media]}の線の色`}
+                value={colors[media]}
+                autoLabel="既定"
+                autoTitle="既定の色(テーマに合わせた色)"
+                onChange={(color) => setLinkColor(media, color)}
+              />
+            </div>
+          );
+        })}
+      </div>
+      <div className="settings-panel-actions">
+        <button
+          type="button"
+          className="dialog-button"
+          disabled={Object.keys(colors).length === 0}
+          onClick={resetLinkColors}
         >
           既定に戻す
         </button>

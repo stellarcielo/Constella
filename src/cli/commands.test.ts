@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, it } from "vitest";
+import type { MediaColors } from "../core";
 import { cliCatalog } from "./catalog";
 import { type CliDeps, EXIT, helpText, type ModelSource, runCli } from "./commands";
 
@@ -41,7 +42,11 @@ layout:
   _routing: orthogonal
 `;
 
-function setup(files: Record<string, string>, userModels: Record<string, string> = {}) {
+function setup(
+  files: Record<string, string>,
+  userModels: Record<string, string> = {},
+  mediaColors: MediaColors = {},
+) {
   const out: string[] = [];
   const err: string[] = [];
   const written = new Map<string, string>();
@@ -49,7 +54,11 @@ function setup(files: Record<string, string>, userModels: Record<string, string>
   const served: McpServer[] = [];
   const deps: CliDeps = {
     version: "9.9.9",
-    defaultDirs: { models: "/data/Constella/models", icons: "/data/Constella/icons" },
+    defaultDirs: {
+      models: "/data/Constella/models",
+      icons: "/data/Constella/icons",
+      settings: "/data/Constella/settings.json",
+    },
     readText: async (path) => {
       const text = files[path];
       if (text === undefined) throw new Error(`ENOENT: ${path}`);
@@ -64,6 +73,7 @@ function setup(files: Record<string, string>, userModels: Record<string, string>
       return cliCatalog(user.map(([file, text]) => ({ file, text })));
     },
     iconImages: async () => new Map(),
+    mediaColors: async () => mediaColors,
     serveMcp: async (server) => void served.push(server),
   };
   return {
@@ -209,6 +219,16 @@ describe("constella render(SPEC 11 章)", () => {
     expect(cli.written.get("each.svg")).not.toContain(">×2</text>");
     expect(cli.written.get("merged.svg")).toContain(">×2</text>");
     expect(cli.written.get("merged.svg")).toContain(">Gi0/0-1</text>");
+  });
+
+  it("線の色はアプリの設定(SPEC 6.1)に合わせ、--no-settings で既定の色にする", async () => {
+    const cli = setup({ "c.yaml": good }, {}, { copper: "red" });
+    await cli.run("render", "c.yaml", "-o", "set.svg");
+    await cli.run("render", "c.yaml", "--no-settings", "-o", "plain.svg");
+    expect(cli.written.get("set.svg")).toContain('stroke="#d1242f"');
+    expect(cli.written.get("set.svg")).not.toContain('stroke="#8c959f"');
+    expect(cli.written.get("plain.svg")).toContain('stroke="#8c959f"');
+    expect(cli.written.get("plain.svg")).not.toContain('stroke="#d1242f"');
   });
 
   it("--link-ids で、リンクID を線の真ん中に描く", async () => {

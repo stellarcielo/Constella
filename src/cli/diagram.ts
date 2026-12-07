@@ -5,6 +5,7 @@ import {
   type Issue,
   LAYER_PRESETS,
   lineColumn,
+  type MediaColors,
   type ModelCatalog,
   type ParseResult,
   parseTopology,
@@ -75,6 +76,8 @@ export interface DiagramSvgOptions {
   showLinkIds: boolean;
   /** アイコンの画像(ファイル名 → data: URL) */
   iconImages: ReadonlyMap<string, string>;
+  /** media ごとの線の色(アプリの設定。SPEC 6.1) */
+  mediaColors: MediaColors;
 }
 
 /** 図を SVG にする(アプリの書き出しと同じ) */
@@ -102,5 +105,6 @@ export async function diagramSvg(
     showLinkIds: options.showLinkIds,
     fallbackPositions,
     iconImages: options.iconImages,
+    mediaColors: options.mediaColors,
   });
 }

@@ -11,12 +11,14 @@ import { StatusBar } from "./components/StatusBar/StatusBar";
 import { Toolbar } from "./components/Toolbar/Toolbar";
 import { YamlEditor } from "./components/YamlEditor/YamlEditor";
 import { useDocumentShell } from "./components/useDocumentShell";
+import { useMediaColorVars } from "./components/mediaColorVars";
 import { useUi } from "./store";
 import "./App.css";
 
 function App() {
   useShortcuts();
   useDocumentShell();
+  useMediaColorVars();
   const problemsOpen = useUi((s) => s.problemsOpen);
   const showYaml = useUi((s) => s.view.showYaml);
   return (

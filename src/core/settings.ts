@@ -2,6 +2,9 @@
 // (画面に頼らない形にして、CLI からも読めるようにする)。
 // 読めない項目(次の版で足す設定など)は、書き出すときもそのまま残す。読めない値は既定値にする。
 
+import { isLinkColor } from "./linkStyle";
+import { MEDIA, type Media } from "./types";
+
 /** 設定のファイルの形の版 */
 export const SETTINGS_VERSION = 1;
 
@@ -24,16 +27,30 @@ export const TOOLBAR_ITEMS = [
 ] as const;
 export type ToolbarItem = (typeof TOOLBAR_ITEMS)[number];
 
+/**
+ * media ごとの線の既定の色。書き方はリンクの color と同じ(決まった色の名前か #rrggbb。SPEC 4.3)。
+ * 書いていない media は、今までの色(テーマに合わせた色)
+ */
+export type MediaColors = Partial<Record<Media, string>>;
+
 export interface AppSettings {
   toolbar: {
     /** ツールバーに出さない項目(書くのは隠した項目だけ。増えた項目は、最初は出す) */
     hidden: ToolbarItem[];
   };
+  linkColors: MediaColors;
   /** 読めない(知らない)項目。書き出すときもそのまま残す */
   extra: Record<string, unknown>;
 }
 
-export const DEFAULT_SETTINGS: AppSettings = { toolbar: { hidden: [] }, extra: {} };
+export const DEFAULT_SETTINGS: AppSettings = {
+  toolbar: { hidden: [] },
+  linkColors: {},
+  extra: {},
+};
+
+/** このアプリが読む項目(ほかは extra に残す) */
+const KNOWN_KEYS = new Set(["version", "toolbar", "linkColors"]);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -51,14 +68,21 @@ export function parseSettings(text: string | null): { settings: AppSettings; ok:
     return { settings: DEFAULT_SETTINGS, ok: false };
   }
   if (!isObject(data)) return { settings: DEFAULT_SETTINGS, ok: false };
-  const { toolbar } = data;
-  const extra = Object.fromEntries(
-    Object.entries(data).filter(([key]) => key !== "version" && key !== "toolbar"),
-  );
+  const { toolbar, linkColors } = data;
+  const extra = Object.fromEntries(Object.entries(data).filter(([key]) => !KNOWN_KEYS.has(key)));
   const hidden = isObject(toolbar) && Array.isArray(toolbar.hidden) ? toolbar.hidden : [];
+  // 線の色は、media ごとに読む(読めない色は書いていないのと同じ)
+  const colors: MediaColors = {};
+  if (isObject(linkColors)) {
+    for (const media of MEDIA) {
+      const color = linkColors[media];
+      if (typeof color === "string" && isLinkColor(color)) colors[media] = color;
+    }
+  }
   return {
     settings: {
       toolbar: { hidden: TOOLBAR_ITEMS.filter((item) => hidden.includes(item)) },
+      linkColors: colors,
       extra,
     },
     ok: true,
@@ -71,6 +95,15 @@ export function serializeSettings(settings: AppSettings): string {
     ...settings.extra,
     version: SETTINGS_VERSION,
     toolbar: { hidden: settings.toolbar.hidden },
+    // 色を変えた media だけを書く(並びは media の順)
+    ...(Object.keys(settings.linkColors).length > 0 && {
+      linkColors: Object.fromEntries(
+        MEDIA.flatMap((media) => {
+          const color = settings.linkColors[media];
+          return color === undefined ? [] : [[media, color]];
+        }),
+      ),
+    }),
   };
   return `${JSON.stringify(data, null, 2)}\n`;
 }

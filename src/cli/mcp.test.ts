@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
+import type { MediaColors } from "../core";
 import { cliCatalog } from "./catalog";
 import { createMcpServer, EXAMPLES, type McpDeps } from "./mcp";
 
@@ -27,7 +28,11 @@ const broken = "constella: 1\ndevices: [\n";
 
 const mine = "id: my-sw\nrole: l2switch\nports:\n  - { name: 'p{1-4}', type: rj45 }\n";
 
-async function connect(files: Record<string, string>, userModels: Record<string, string> = {}) {
+async function connect(
+  files: Record<string, string>,
+  userModels: Record<string, string> = {},
+  mediaColors: MediaColors = {},
+) {
   const written = new Map<string, string>();
   const deps: McpDeps = {
     version: "9.9.9",
@@ -42,6 +47,7 @@ async function connect(files: Record<string, string>, userModels: Record<string,
         source.userModels ? Object.entries(userModels).map(([file, text]) => ({ file, text })) : [],
       ),
     iconImages: async () => new Map(),
+    mediaColors: async () => mediaColors,
   };
   const server = createMcpServer(deps, { userModels: true });
   const client = new Client({ name: "test", version: "0" });
@@ -128,6 +134,13 @@ describe("render", () => {
     const saved = await call("render", { yaml: good, output: "/out/net.svg" });
     expect(saved.texts[0]).toMatch(/^SVG を書き出しました: \/out\/net\.svg\(\d+ × \d+\)$/);
     expect(written.get("/out/net.svg")).toBe(r.texts[0]);
+  });
+
+  it("線の色は、アプリの設定(SPEC 6.1)に合わせる", async () => {
+    const { call } = await connect({}, {}, { copper: "#336699" });
+    const svg = (await call("render", { yaml: good })).texts[0];
+    expect(svg).toContain('stroke="#336699"');
+    expect(svg).not.toContain('stroke="#8c959f"');
   });
 
   it("表示レイヤーと表示のオプションに従う", async () => {

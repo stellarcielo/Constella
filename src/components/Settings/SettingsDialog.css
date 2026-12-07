@@ -79,6 +79,36 @@
   margin: 3px 12px 3px 0;
 }
 
+/* 線の色(media ごとに 1 行) */
+.settings-media-colors {
+  display: grid;
+  grid-template-columns: auto 48px 1fr;
+  gap: 10px 12px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.settings-media-color {
+  display: contents;
+}
+
+.settings-media-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 56px;
+}
+
+.settings-media-key {
+  color: var(--text-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.settings-media-sample {
+  width: 48px;
+  height: 10px;
+}
+
 .settings-panel-actions {
   display: flex;
   justify-content: flex-end;

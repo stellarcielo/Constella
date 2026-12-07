@@ -5,7 +5,7 @@ import { choosePdfPage } from "../components/Dialog/pdfPageDialogs";
 import { keyPlace } from "../components/editKeys";
 import { requestGroupLabelFocus } from "../components/Inspector/groupFocus";
 import { platform } from "../platform";
-import { iconsStore, recentFilesStore, topologyStore, uiStore } from "../store";
+import { iconsStore, recentFilesStore, settingsStore, topologyStore, uiStore } from "../store";
 import { createEditCommands } from "./edit";
 import { createExportCommands } from "./export";
 import { createFileCommands } from "./files";
@@ -81,6 +81,7 @@ export const exportCommands = createExportCommands({
   store: topologyStore,
   view: () => uiStore.getState().view,
   iconImages: () => iconsStore.getState().images,
+  mediaColors: () => settingsStore.getState().settings.linkColors,
   rasterize: rasterizeSvg,
   showError,
   choosePdfPage,

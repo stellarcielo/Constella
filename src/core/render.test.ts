@@ -40,6 +40,17 @@ describe("renderSvg", () => {
     expect(svg).toMatch(/<path d="M [^"]* C [^"]*"/);
   });
 
+  it("線の既定の色(設定。SPEC 6.1)を変えた media は、その色で描く。決まった色はライトテーマの値", () => {
+    const { svg } = renderSvg(load(twoRouters), testCatalog, {
+      mediaColors: { fiber: "purple", wireless: "#336699", copper: "bogus" },
+    });
+    expect(svg).toContain('stroke-width="2" stroke="#8250df"/>');
+    expect(svg).not.toContain('stroke="#e8822a"');
+    // 線の種類は media のまま(無線は破線)。読めない色は既定の色
+    expect(svg).toContain('stroke-width="2" stroke="#336699" stroke-dasharray="8 5"/>');
+    expect(svg).toContain('stroke-width="2" stroke="#8c959f"/>');
+  });
+
   it("並列リンクは平行にずらす", () => {
     const { svg } = renderSvg(load(twoRouters), testCatalog);
     const ys = [...svg.matchAll(/<path d="M ([\d.-]+),([\d.-]+) L/g)].map((m) => Number(m[2]));

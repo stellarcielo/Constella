@@ -5,6 +5,9 @@ import { createStore } from "zustand/vanilla";
 import {
   type AppSettings,
   DEFAULT_SETTINGS,
+  MEDIA,
+  type Media,
+  type MediaColors,
   parseSettings,
   serializeSettings,
   TOOLBAR_ITEMS,
@@ -28,29 +31,40 @@ export interface SettingsState {
   setToolbarItemHidden(item: ToolbarItem, hidden: boolean): void;
   /** ツールバーの項目をすべて出す(既定に戻す) */
   resetToolbar(): void;
+  /** media の線の既定の色を変える(undefined は既定の色に戻す) */
+  setLinkColor(media: Media, color: string | undefined): void;
+  /** 線の色をすべて既定に戻す */
+  resetLinkColors(): void;
 }
 
 export function createSettingsStore(io: SettingsIo) {
   // 読み込みの前に設定を変えたら、読み込んだ中身で上書きしない
   let edited = false;
-  // 書き込みは 1 回ずつ順に行う(続けて変えても、古い中身が後に書かれないように)
+  // 書き込みは 1 回ずつ順に行う(続けて変えても、古い中身が後に書かれないように)。
+  // 書く番が来たときに、いちばん新しい中身だけを書く(色を動かしている間などに、何度も書かないように)
   let writing: Promise<void> = Promise.resolve();
+  let pending: string | undefined;
 
   return createStore<SettingsState>()((set, get) => {
+    const writePending = async () => {
+      const text = pending;
+      pending = undefined;
+      if (text === undefined) return;
+      try {
+        await io.write(text);
+        set({ writeError: undefined });
+      } catch (e) {
+        console.error("設定を保存できませんでした", e);
+        set({ writeError: `設定を保存できませんでした: ${String(e)}` });
+      }
+    };
+
     const update = (change: (settings: AppSettings) => AppSettings) => {
       edited = true;
       const settings = change(get().settings);
       set({ settings, broken: false });
-      const text = serializeSettings(settings);
-      writing = writing
-        .then(() => io.write(text))
-        .then(
-          () => set({ writeError: undefined }),
-          (e: unknown) => {
-            console.error("設定を保存できませんでした", e);
-            set({ writeError: `設定を保存できませんでした: ${String(e)}` });
-          },
-        );
+      pending = serializeSettings(settings);
+      writing = writing.then(writePending);
     };
 
     return {
@@ -84,6 +98,21 @@ export function createSettingsStore(io: SettingsIo) {
 
       resetToolbar() {
         update((settings) => ({ ...settings, toolbar: { hidden: [] } }));
+      },
+
+      setLinkColor(media, color) {
+        update((settings) => {
+          const linkColors: MediaColors = {};
+          for (const m of MEDIA) {
+            const value = m === media ? color : settings.linkColors[m];
+            if (value !== undefined) linkColors[m] = value;
+          }
+          return { ...settings, linkColors };
+        });
+      },
+
+      resetLinkColors() {
+        update((settings) => ({ ...settings, linkColors: {} }));
       },
     };
   });

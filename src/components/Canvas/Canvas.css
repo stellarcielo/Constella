@@ -215,10 +215,12 @@
 }
 
 .react-flow__edge.media-wireless .react-flow__edge-path {
+  stroke: var(--media-wireless);
   stroke-dasharray: 8 5;
 }
 
 .react-flow__edge.media-virtual .react-flow__edge-path {
+  stroke: var(--media-virtual);
   stroke-dasharray: 2 4;
   stroke-linecap: round;
 }
@@ -462,12 +464,22 @@
 }
 
 .fan-trunk.media-wireless .fan-trunk-line {
+  stroke: var(--media-wireless);
   stroke-dasharray: 8 5;
 }
 
+.fan-trunk.media-wireless .fan-dot {
+  fill: var(--media-wireless);
+}
+
 .fan-trunk.media-virtual .fan-trunk-line {
+  stroke: var(--media-virtual);
   stroke-dasharray: 2 4;
   stroke-linecap: round;
+}
+
+.fan-trunk.media-virtual .fan-dot {
+  fill: var(--media-virtual);
 }
 
 /* 幹の見た目(SPEC 4.3。幹にまとめた線すべてで同じ項目だけ) */
@@ -581,10 +593,12 @@
 }
 
 .jump-tag.media-wireless {
+  border-color: var(--media-wireless);
   border-style: dashed;
 }
 
 .jump-tag.media-virtual {
+  border-color: var(--media-virtual);
   border-style: dotted;
 }
 

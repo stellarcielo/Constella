@@ -29,12 +29,23 @@ describe("設定のストア(SPEC 6.1)", () => {
 
     store.getState().setToolbarItemHidden("showYaml", true);
     expect(store.getState().settings.toolbar.hidden).toEqual(["showYaml", "showIp"]);
+    await flush();
     store.getState().setToolbarItemHidden("showIp", false);
     expect(store.getState().settings.toolbar.hidden).toEqual(["showYaml"]);
     await flush();
     expect(writes.map((w) => JSON.parse(w))).toEqual([
       { version: 1, toolbar: { hidden: ["showYaml", "showIp"] } },
       { version: 1, toolbar: { hidden: ["showYaml"] } },
+    ]);
+  });
+
+  it("続けて変えたときは、書く番が来たときのいちばん新しい中身だけを書く", async () => {
+    const { store, writes } = setup(null);
+    for (const color of ["#000001", "#000002", "#000003"])
+      store.getState().setLinkColor("dac", color);
+    await flush();
+    expect(writes.map((w) => JSON.parse(w))).toEqual([
+      { version: 1, toolbar: { hidden: [] }, linkColors: { dac: "#000003" } },
     ]);
   });
 
@@ -47,6 +58,30 @@ describe("設定のストア(SPEC 6.1)", () => {
     expect(store.getState().settings.toolbar.hidden).toEqual([]);
     await flush();
     expect(JSON.parse(writes[0])).toEqual({ version: 1, toolbar: { hidden: [] } });
+  });
+
+  it("線の色を変える・既定に戻す。ほかの設定はそのまま残す", async () => {
+    const { store, writes } = setup(JSON.stringify({ toolbar: { hidden: ["showIp"] } }));
+    await store.getState().reload();
+    store.getState().setLinkColor("fiber", "purple");
+    store.getState().setLinkColor("dac", "#336699");
+    expect(store.getState().settings.linkColors).toEqual({ fiber: "purple", dac: "#336699" });
+    await flush();
+    store.getState().setLinkColor("fiber", undefined);
+    expect(store.getState().settings.linkColors).toEqual({ dac: "#336699" });
+    await flush();
+    store.getState().resetLinkColors();
+    expect(store.getState().settings.linkColors).toEqual({});
+    await flush();
+    expect(writes.map((w) => JSON.parse(w))).toEqual([
+      {
+        version: 1,
+        toolbar: { hidden: ["showIp"] },
+        linkColors: { fiber: "purple", dac: "#336699" },
+      },
+      { version: 1, toolbar: { hidden: ["showIp"] }, linkColors: { dac: "#336699" } },
+      { version: 1, toolbar: { hidden: ["showIp"] } },
+    ]);
   });
 
   it("読めないファイルは既定の設定で動き、変えるまで書き換えない", async () => {

@@ -4,7 +4,7 @@
 
 import { parseArgs } from "node:util";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { VIEW_LAYERS, type ViewLayer } from "../core";
+import { type MediaColors, VIEW_LAYERS, type ViewLayer } from "../core";
 import type { CliCatalog } from "./catalog";
 import { checkDiagram, diagramSvg, isViewLayer, issueLine, type PlacedIssue } from "./diagram";
 import { createMcpServer } from "./mcp";
@@ -21,14 +21,19 @@ export interface ModelSource {
 
 export interface CliDeps {
   version: string;
-  /** 既定のフォルダ(--help に出す) */
-  defaultDirs: { models: string; icons: string };
+  /** 既定のフォルダと、設定のファイル(--help に出す) */
+  defaultDirs: { models: string; icons: string; settings: string };
   readText(path: string): Promise<string>;
   writeText(path: string, text: string): Promise<void>;
   stdout(text: string): void;
   stderr(text: string): void;
   catalog(source: ModelSource): Promise<CliCatalog>;
   iconImages(source: ModelSource): Promise<ReadonlyMap<string, string>>;
+  /**
+   * アプリの設定(settings.json。SPEC 6.1)の、media ごとの線の色。ファイルが無い・読めないときは空
+   * (読めないときは標準エラー出力に知らせる)
+   */
+  mediaColors(): Promise<MediaColors>;
   /** MCP サーバーを標準入出力につなぐ */
   serveMcp(server: McpServer): Promise<void>;
 }
@@ -59,6 +64,7 @@ const RENDER_OPTIONS = {
   "no-groups": { type: "boolean" },
   "merge-links": { type: "boolean" },
   "link-ids": { type: "boolean" },
+  "no-settings": { type: "boolean" },
 } as const;
 
 export function helpText(deps: Pick<CliDeps, "version" | "defaultDirs">): string {
@@ -68,7 +74,7 @@ export function helpText(deps: Pick<CliDeps, "version" | "defaultDirs">): string
   constella validate <ファイル…> [--json] [--strict]
   constella render <ファイル> [-o <出力.svg>] [--layer all|l1|l2|l3] [--long-names]
                    [--no-if-labels] [--no-guests] [--no-groups] [--merge-links]
-                   [--link-ids]
+                   [--link-ids] [--no-settings]
   constella mcp
 
 validate  図を確かめ、問題を「ファイル:行:桁: error / warning: メッセージ」の形で出す
@@ -84,6 +90,8 @@ render    図を SVG にする(-o を省くと標準出力に出す)
   --merge-links      線をまとめて描く(同じ 2 台の間の線は太い 1 本に、
                      1 台から 3 台以上へ広がる線は幹と枝に)
   --link-ids         リンクID(リンクの id)を線の真ん中に描く
+  --no-settings      アプリの設定の線の色を使わず、既定の色で描く
+                     (設定: ${deps.defaultDirs.settings})
 mcp       MCP サーバーとして動く(標準入出力でやり取りする。AI アシスタントに登録して使う)
 
 共通のオプション:
@@ -260,6 +268,7 @@ async function render(
     "no-groups"?: boolean;
     "merge-links"?: boolean;
     "link-ids"?: boolean;
+    "no-settings"?: boolean;
   },
   source: ModelSource,
   deps: CliDeps,
@@ -295,6 +304,8 @@ async function render(
     mergeLinks: options["merge-links"] ?? false,
     showLinkIds: options["link-ids"] ?? false,
     iconImages: await deps.iconImages(source),
+    // 線の色は、アプリの設定に合わせる(SPEC 6.1)
+    mediaColors: options["no-settings"] ? {} : await deps.mediaColors(),
   });
   if (options.output === undefined) {
     deps.stdout(svg);

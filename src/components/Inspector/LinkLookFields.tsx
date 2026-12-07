@@ -3,31 +3,17 @@
 // 選んだリンクで値が違う項目は、どれも選んでいない状態で出す。
 
 import {
-  isLinkColorName,
   LINE_STYLES,
   type LineStyle,
-  LINK_COLORS,
-  type LinkColorName,
   type Link,
   type LinkChanges,
-  linkColorValue,
   LINK_WIDTHS,
   type LinkWidth,
   updateLinks,
 } from "../../core";
 import { topologyStore } from "../../store";
+import { ColorSwatches } from "../ColorSwatches/ColorSwatches";
 import { Field } from "./fields";
-
-const COLOR_LABELS: Record<LinkColorName, string> = {
-  red: "赤",
-  orange: "橙",
-  yellow: "黄",
-  green: "緑",
-  blue: "青",
-  purple: "紫",
-  pink: "桃",
-  gray: "灰",
-};
 
 const LINE_LABELS: Record<LineStyle, string> = { solid: "実線", dashed: "破線", dotted: "点線" };
 
@@ -57,50 +43,21 @@ export function LinkLookFields({ links }: { links: readonly Link[] }) {
   // width: normal は書かないのと同じ
   const width = shared(links.map((l) => (l.width === "normal" ? undefined : l.width)));
   const line = shared(links.map((l) => l.line));
-  const custom = color !== MIXED && color !== undefined && !isLinkColorName(color);
 
   return (
     <>
       <Field label="線の色">
-        <div className="link-color-swatches" role="group" aria-label="線の色">
-          <button
-            type="button"
-            className={`link-color-auto${color === undefined ? " selected" : ""}`}
-            title="media(線の種類)に合わせる"
-            aria-pressed={color === undefined}
-            onClick={() => apply({ color: undefined })}
-          >
-            自動
-          </button>
-          {LINK_COLORS.map((name) => (
-            <button
-              key={name}
-              type="button"
-              className={`link-color-swatch${color === name ? " selected" : ""}`}
-              style={{ background: `var(--link-${name})` }}
-              title={COLOR_LABELS[name]}
-              aria-label={COLOR_LABELS[name]}
-              aria-pressed={color === name}
-              onClick={() => apply({ color: name })}
-            />
-          ))}
-          {/* ほかの色(#rrggbb)。動かしている間の変更は、取り消しの 1 回にまとめる */}
-          <input
-            type="color"
-            className={`link-color-custom${custom ? " selected" : ""}`}
-            title="ほかの色…"
-            aria-label="ほかの色"
-            value={
-              custom
-                ? color
-                : color !== MIXED && color !== undefined
-                  ? linkColorValue(color)
-                  : "#888888"
-            }
-            onChange={(e) => apply({ color: e.target.value }, `link-color:${ids.join(",")}`)}
-          />
-          {color === MIXED && <span className="link-look-mixed">いろいろ</span>}
-        </div>
+        <ColorSwatches
+          label="線の色"
+          value={color === MIXED ? undefined : color}
+          mixed={color === MIXED}
+          autoLabel="自動"
+          autoTitle="media(線の種類)に合わせる"
+          // ほかの色を動かしている間の変更は、取り消しの 1 回にまとめる
+          onChange={(c, picking) =>
+            apply({ color: c }, picking ? `link-color:${ids.join(",")}` : undefined)
+          }
+        />
       </Field>
       <Field label="線の太さ">
         <select

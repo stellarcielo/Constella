@@ -13,7 +13,7 @@ import { checkDiagram, diagramSvg, issueLine } from "./diagram";
 
 export type McpDeps = Pick<
   CliDeps,
-  "version" | "readText" | "writeText" | "catalog" | "iconImages"
+  "version" | "readText" | "writeText" | "catalog" | "iconImages" | "mediaColors"
 >;
 
 const exampleFiles = import.meta.glob<string>("../../examples/*.constella.yaml", {
@@ -195,6 +195,8 @@ export function createMcpServer(deps: McpDeps, source: ModelSource): McpServer {
         mergeLinks: args.mergeLinks ?? false,
         showLinkIds: args.showLinkIds ?? false,
         iconImages: await deps.iconImages(source),
+        // 線の色は、アプリの設定に合わせる(使うたびに読み直す。SPEC 6.1)
+        mediaColors: await deps.mediaColors(),
       });
       if (output === undefined) return result(notes, svg);
       try {
