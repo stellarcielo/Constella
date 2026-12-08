@@ -1,0 +1,107 @@
+// Git の差分表示の図の印(SPEC 7.8)。差分の結果から、機器・ブリッジの箱と線に付ける印を作る。
+// - ブリッジの IF の変更は、ホストではなく箱に付ける(問題の色と同じ)。ブリッジの上の VLAN の IF の変更はホストに付ける。
+// - 増えたホストの箱(ブリッジ・VNet)も、増えた箱にする。
+// - 消えたものは印に入れない(消えたものは、前の位置に薄い破線で描く)。
+// 消えた IF がブリッジだったかは前の版にしか無いので、前の版(before)も受け取る。
+
+import { allBridges, bridgeKey, findBridge } from "./bridges";
+import type { DiffKind, FieldChange, InterfaceDiff, TopologyDiff } from "./diff";
+import type { Topology } from "./types";
+
+export type DiffMarkKind = "added" | "changed";
+
+/**
+ * 機器・箱の印。機器: fields は機器の項目、interfaces はブリッジでない IF の変更。箱: fields はそのブリッジの IF の
+ * 項目(IF の type が bridge になって増えた箱は、type を含む)、interfaces は空
+ */
+export interface NodeDiffMark {
+  kind: DiffMarkKind;
+  fields: readonly FieldChange[];
+  interfaces: readonly InterfaceDiff[];
+}
+
+export interface LinkDiffMark {
+  kind: DiffMarkKind;
+  fields: readonly FieldChange[];
+}
+
+export interface DiffMarks {
+  /** 機器 ID か箱の ID(bridgeKey。IF 名は書いたとおり) → 印 */
+  nodes: ReadonlyMap<string, NodeDiffMark>;
+  /** 今の版の Link.id(その図の中だけで使える) → 印 */
+  links: ReadonlyMap<string, LinkDiffMark>;
+}
+
+const ADDED: NodeDiffMark = Object.freeze({ kind: "added", fields: [], interfaces: [] });
+
+/** 差分の結果から、今の図(after)に付ける印を作る */
+export function diffMarks(diff: TopologyDiff, before: Topology, after: Topology): DiffMarks {
+  const nodes = new Map<string, NodeDiffMark>();
+  const links = new Map<string, LinkDiffMark>();
+  const addedHosts = new Set<string>();
+
+  for (const d of diff.devices) {
+    if (d.kind === "removed") continue;
+    if (d.kind === "added") {
+      nodes.set(d.id, ADDED);
+      addedHosts.add(d.id);
+      continue;
+    }
+    const was = before.devices.get(d.id);
+    const now = after.devices.get(d.id);
+    const hostInterfaces: InterfaceDiff[] = [];
+    for (const i of d.interfaces) {
+      const nowBridge = i.kind === "removed" ? undefined : findBridge(now, i.name);
+      const wasBridge = i.kind === "added" ? undefined : findBridge(was, i.name);
+      if (nowBridge !== undefined) {
+        // ブリッジの IF の変更は箱に付ける。type が bridge になったときは、増えた箱
+        const key = bridgeKey(d.id, nowBridge);
+        if (i.kind === "added") nodes.set(key, ADDED);
+        else if (wasBridge === undefined)
+          nodes.set(key, { kind: "added", fields: i.fields, interfaces: [] });
+        else nodes.set(key, { kind: "changed", fields: i.fields, interfaces: [] });
+      } else if (i.kind === "removed" && wasBridge !== undefined) {
+        // 消えたブリッジは、箱のゴーストで描く(ホストには付けない)
+      } else {
+        // ブリッジでなくなった IF・ブリッジの上の VLAN の IF なども、ホストの変更
+        hostInterfaces.push(i);
+      }
+    }
+    if (d.fields.length > 0 || hostInterfaces.length > 0) {
+      nodes.set(d.id, { kind: "changed", fields: d.fields, interfaces: hostInterfaces });
+    }
+  }
+
+  // 増えたホストの箱(ブリッジ・VNet)は、すべて増えた箱
+  if (addedHosts.size > 0) {
+    for (const box of allBridges(after)) {
+      if (addedHosts.has(box.host)) nodes.set(box.key, ADDED);
+    }
+  }
+
+  for (const l of diff.links) {
+    if (l.kind === "removed" || l.after === undefined) continue;
+    const link = after.links[l.after];
+    if (link) links.set(link.id, { kind: l.kind, fields: l.fields });
+  }
+  return { nodes, links };
+}
+
+/**
+ * まとめた線・飛び先表示の札の印。すべて増えたなら増えた、ほかに印があれば(印の無い線が混ざるときも)変わった。
+ * どれにも印が無ければ undefined
+ */
+export function combineDiffMarks(kinds: Iterable<DiffKind | undefined>): DiffMarkKind | undefined {
+  let any = false;
+  let allAdded = true;
+  for (const kind of kinds) {
+    if (kind === undefined) {
+      allAdded = false;
+      continue;
+    }
+    any = true;
+    if (kind !== "added") allAdded = false;
+  }
+  if (!any) return undefined;
+  return allAdded ? "added" : "changed";
+}

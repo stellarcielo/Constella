@@ -1,6 +1,20 @@
 // 差分の文言のうち、画面と CLI で共通に使うもの(Git の差分表示。SPEC 7.8)。
 
-import { OTHER_SECTIONS, type OtherSection } from "./diff";
+import {
+  type DiffKind,
+  type DiffValue,
+  type FieldChange,
+  OTHER_SECTIONS,
+  type OtherSection,
+} from "./diff";
+import type { LinkDiffMark, NodeDiffMark } from "./diffMarks";
+
+/** 増えた・消えた・変わったの記号(全角のプラス・マイナス記号・全角のチルダ) */
+export const DIFF_SYMBOLS = {
+  added: "＋",
+  removed: "−",
+  changed: "～",
+} as const satisfies Record<DiffKind, string>;
 
 /** 機器・リンクのほかに、変わったかどうかだけを調べる節の名前 */
 export const OTHER_SECTION_LABELS = {
@@ -22,4 +36,139 @@ export function otherSectionNames(sections: readonly OtherSection[]): string {
 /** 機器・リンクのほかに変わった節があることの知らせ(SPEC 7.8 の文) */
 export function otherChangesMessage(sections: readonly OtherSection[]): string {
   return `機器・リンクのほかにも変更があります(${otherSectionNames(sections)})`;
+}
+
+/** ツールチップの、変わった項目の前に置く行 */
+export const DIFF_TOOLTIP_HEADER = "前のコミットから:";
+
+/** ツールチップの項目の行の上限(超えたら「ほか N 件」) */
+const MAX_DETAIL_LINES = 10;
+/** 値の文字の上限(超えたら「…」で切る) */
+const MAX_VALUE_LENGTH = 40;
+
+/** 値の書き方(書いていない値は「(なし)」、配列は「, 」でつなぐ) */
+export function diffValueText(value: DiffValue | undefined): string {
+  let text: string;
+  if (value === undefined) return "(なし)";
+  if (value === null) text = "null";
+  else if (value === "") text = '""';
+  else if (typeof value === "string") text = value;
+  else if (typeof value === "number" || typeof value === "boolean") text = String(value);
+  else if (Array.isArray(value)) {
+    text =
+      value.length === 0
+        ? "[]"
+        : value
+            .map((v) => (typeof v === "object" && v !== null ? JSON.stringify(v) : String(v)))
+            .join(", ");
+  } else text = JSON.stringify(value);
+  return text.length > MAX_VALUE_LENGTH ? `${text.slice(0, MAX_VALUE_LENGTH - 1)}…` : text;
+}
+
+/** IF 名の書き方(「長い名前」の設定に合わせる) */
+type IfNameFormat = (name: string) => string;
+
+/** 両端(「a ↔ b」)の書き方。それぞれの端の IF 名(最初の : の後ろ)を、IF 名の書き方に合わせる */
+function endsText(value: DiffValue | undefined, ifName: IfNameFormat): string {
+  if (!Array.isArray(value)) return diffValueText(value);
+  return value
+    .map((end) => {
+      if (typeof end !== "string") return diffValueText(end);
+      const i = end.indexOf(":");
+      return i < 0 ? end : `${end.slice(0, i + 1)}${ifName(end.slice(i + 1))}`;
+    })
+    .join(" ↔ ");
+}
+
+/** 変わった項目の 1 行(「model: c1111 → c8200」「Gi0/2 の vlan: 10 → 20」「両端: a ↔ b → c ↔ d」) */
+export function fieldChangeText(
+  change: FieldChange,
+  options: { prefix?: string; ifName?: IfNameFormat } = {},
+): string {
+  const ifName = options.ifName ?? ((name: string) => name);
+  const head = options.prefix ? `${options.prefix} の ` : "";
+  if (change.field === "ends") {
+    return `${head}両端: ${endsText(change.before, ifName)} → ${endsText(change.after, ifName)}`;
+  }
+  let before = diffValueText(change.before);
+  let after = diffValueText(change.after);
+  // 書き方だけが違う(10 と "10" など)ときは、違いが分かる書き方にする
+  if (before === after) {
+    before = JSON.stringify(change.before ?? null);
+    after = JSON.stringify(change.after ?? null);
+    if (before === after) return `${head}${change.field}: ${before} → ${after} (書き方の違い)`;
+  }
+  return `${head}${change.field}: ${before} → ${after}`;
+}
+
+/** 項目の行が多すぎるときは「ほか N 件」にまとめる */
+function capLines(lines: string[]): string[] {
+  if (lines.length <= MAX_DETAIL_LINES) return lines;
+  const rest = lines.length - (MAX_DETAIL_LINES - 1);
+  return [...lines.slice(0, MAX_DETAIL_LINES - 1), `ほか ${rest} 件`];
+}
+
+/** 印の付く物の種類(ツールチップの「増えた機器」などに使う) */
+export type DiffNodeWhat = "device" | "bridge" | "vnet";
+
+const ADDED_NODE_TEXTS: Record<DiffNodeWhat, string> = {
+  device: "増えた機器",
+  bridge: "増えたブリッジ",
+  vnet: "増えた VNet",
+};
+
+/** 機器・箱のツールチップに足す行(印が無ければ空) */
+export function nodeDiffLines(
+  mark: NodeDiffMark | undefined,
+  what: DiffNodeWhat,
+  options: { ifName?: IfNameFormat } = {},
+): string[] {
+  if (!mark) return [];
+  const ifName = options.ifName ?? ((name: string) => name);
+  if (mark.kind === "added") {
+    return [
+      `${DIFF_TOOLTIP_HEADER} ${ADDED_NODE_TEXTS[what]}`,
+      ...capLines(mark.fields.map((f) => fieldChangeText(f, { ifName }))),
+    ];
+  }
+  const details = [
+    ...mark.fields.map((f) => fieldChangeText(f, { ifName })),
+    ...mark.interfaces.flatMap((i) => {
+      const name = ifName(i.name);
+      if (i.kind === "added") return [`IF ${name} が増えた`];
+      if (i.kind === "removed") return [`IF ${name} が消えた`];
+      return i.fields.map((f) => fieldChangeText(f, { prefix: name, ifName }));
+    }),
+  ];
+  return [DIFF_TOOLTIP_HEADER, ...capLines(details)];
+}
+
+/** 線のツールチップの、1 本の線(name は「Gi0/1 ↔ Gi0/5」の形) */
+export interface LinkDiffMember {
+  mark?: LinkDiffMark;
+  name: string;
+}
+
+/** 線のツールチップに足す行。まとめた線・飛び先表示の札は、メンバーごとに名前を付ける。印が無ければ空 */
+export function linkDiffLines(
+  members: readonly LinkDiffMember[],
+  options: { ifName?: IfNameFormat } = {},
+): string[] {
+  const marked = members.filter((m): m is LinkDiffMember & { mark: LinkDiffMark } => !!m.mark);
+  if (marked.length === 0) return [];
+  const ifName = options.ifName;
+  if (members.length === 1) {
+    const { mark } = marked[0];
+    if (mark.kind === "added") return [`${DIFF_TOOLTIP_HEADER} 増えた線`];
+    return [
+      DIFF_TOOLTIP_HEADER,
+      ...capLines(mark.fields.map((f) => fieldChangeText(f, { ifName }))),
+    ];
+  }
+  const details = marked.flatMap(({ mark, name }) =>
+    mark.kind === "added"
+      ? [`${name}: 増えた線`]
+      : mark.fields.map((f) => fieldChangeText(f, { prefix: name, ifName })),
+  );
+  return [DIFF_TOOLTIP_HEADER, ...capLines(details)];
 }

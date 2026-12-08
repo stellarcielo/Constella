@@ -54,6 +54,7 @@ import {
   type Guide,
   guestDropTarget,
   deviceIpLines,
+  type DiffMarks,
   type Issue,
   type IssueTarget,
   interfaceInfo,
@@ -76,10 +77,12 @@ import {
 } from "../../core";
 import {
   keepGroupSelection,
+  marksFor,
   nodePosition,
   type Selection,
   topologyStore,
   uiStore,
+  useDiff,
   useTopology,
   useUi,
 } from "../../store";
@@ -93,6 +96,7 @@ import { ConnectOverlay } from "./ConnectOverlay";
 import { EndLabels } from "./EndLabels";
 import { GroupFrames } from "./GroupFrames";
 import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH, DeviceNode, type DeviceNodeType } from "./DeviceNode";
+import { edgeDiff } from "./diffEdge";
 import { iconCenter } from "./geometry";
 import { LinkEdge, type LinkEdgeType } from "./LinkEdge";
 import { lookClasses } from "./linkLook";
@@ -240,6 +244,8 @@ function CanvasInner() {
   const mode = useUi((s) => s.mode);
   const showGuests = useUi((s) => s.view.showGuests);
   const mergeLinks = useUi((s) => s.view.mergeLinks);
+  // Git の差分表示の印(SPEC 7.8)。今の図の印だけ(古い図の印は使わない)。ストアにある参照なので描き直しは増えない
+  const marks = useDiff((s) => marksFor(s, topology));
   const {
     screenToFlowPosition,
     getNodes,
@@ -331,10 +337,10 @@ function CanvasInner() {
 
   const derived = useMemo(
     () => ({
-      nodes: buildNodes(topology, autoPositions, catalog, issues, showGuests),
-      edges: buildEdges(topology, autoPositions, catalog, issues, mergeLinks),
+      nodes: buildNodes(topology, autoPositions, catalog, issues, showGuests, marks),
+      edges: buildEdges(topology, autoPositions, catalog, issues, mergeLinks, marks),
     }),
-    [topology, autoPositions, catalog, issues, showGuests, mergeLinks],
+    [topology, autoPositions, catalog, issues, showGuests, mergeLinks, marks],
   );
 
   // ストア側が変わったら作り直す。React Flow が測ったノードの大きさは引き継ぐ
@@ -631,6 +637,7 @@ function buildNodes(
   catalog: ModelCatalog,
   issues: Issue[],
   showGuests: boolean,
+  marks: DiffMarks | undefined,
 ): CanvasNode[] {
   // ブリッジの IF の問題は、ホストではなくブリッジの箱に出す
   const problems = worstProblems(issues, (target) => {
@@ -665,6 +672,7 @@ function buildNodes(
         vmid: device.vmid,
         ipLines: deviceIpLines(device, ipText(device.id)),
         problem: problems.get(device.id),
+        diff: marks?.nodes.get(device.id),
       },
     };
   });
@@ -690,6 +698,7 @@ function buildNodes(
           ip: t.sdn.vnets.get(bridge)?.subnets ?? [],
           vnet: { zone: t.sdn.vnets.get(bridge)?.zone, tag: vnetTagText(t, bridge) },
           problem: worse(problems.get(key), vnetProblems.get(bridge)),
+          diff: marks?.nodes.get(key),
         },
       };
     }
@@ -703,6 +712,7 @@ function buildNodes(
         // ブリッジの IP と、ブリッジの上の VLAN インターフェースの IP(フェーズ4-3 Q1)
         ip: device ? bridgeIpLines(device, bridge, ipText(host)) : [],
         problem: problems.get(key),
+        diff: marks?.nodes.get(key),
       },
     };
   });
@@ -722,6 +732,7 @@ function buildEdges(
   catalog: ModelCatalog,
   issues: Issue[],
   mergeLinks: boolean,
+  marks: DiffMarks | undefined,
 ): CanvasEdge[] {
   const problems = worstProblems(issues, (target) =>
     target.kind === "link" ? target.id : undefined,
@@ -783,6 +794,8 @@ function buildEdges(
       const sideOf = (m: (typeof members)[number], node: string) => (m.na === node ? m.a : m.b);
       // 線の見た目(SPEC 4.3)は、まとめた線すべてで同じ項目だけを使う
       const look = commonLook(members.map((m) => lookOf(m.link)));
+      // 差分の印は、メンバーの線の印を合わせる(SPEC 7.8)
+      const diff = edgeDiff(members.map((m) => marks?.links.get(m.link.id)));
       return {
         id: mergedEdgeId(link.id),
         type: "link",
@@ -793,10 +806,12 @@ function buildEdges(
           "merged",
           ...lookClasses(look),
           ...(problem ? [`problem-${problem}`] : []),
+          ...(diff ? [`diff-${diff.kind}`] : []),
         ].join(" "),
         data: {
           media,
           look,
+          diff,
           aName: a.iface,
           bName: b.iface,
           slotIndex: slot.index,
@@ -821,6 +836,7 @@ function buildEdges(
     const aInfo = interfaceInfo(t.devices.get(a.device), a.iface);
     const bInfo = interfaceInfo(t.devices.get(b.device), b.iface);
     const look = lookOf(link);
+    const diff = edgeDiff([marks?.links.get(link.id)]);
     return {
       id: link.id,
       type: "link",
@@ -830,10 +846,12 @@ function buildEdges(
         `media-${media}`,
         ...lookClasses(look),
         ...(problem ? [`problem-${problem}`] : []),
+        ...(diff ? [`diff-${diff.kind}`] : []),
       ].join(" "),
       data: {
         media,
         look,
+        diff,
         aName: a.iface,
         bName: b.iface,
         aInfo,

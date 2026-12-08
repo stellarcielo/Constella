@@ -1,7 +1,13 @@
 // ステータスバーの「差分」の文字とツールチップ(Git の差分表示。SPEC 7.8)。画面に頼らない関数にして、
 // 状態ごとの文言を単体テストで確かめる。
 
-import { type DiffCounts, lineColumn, type OtherSection, otherChangesMessage } from "../../core";
+import {
+  type DiffCounts,
+  DIFF_SYMBOLS,
+  lineColumn,
+  type OtherSection,
+  otherChangesMessage,
+} from "../../core";
 import type { DiffBaseline } from "../../store";
 import {
   describeBase,
@@ -37,9 +43,9 @@ export interface DiffStatusView {
 /** 件数を「＋2 −1 ～3」の形にする(0 の部分は出さない) */
 export function formatDiffCounts({ added, removed, changed }: DiffCounts): string {
   return [
-    added > 0 ? `＋${added}` : "",
-    removed > 0 ? `−${removed}` : "",
-    changed > 0 ? `～${changed}` : "",
+    added > 0 ? `${DIFF_SYMBOLS.added}${added}` : "",
+    removed > 0 ? `${DIFF_SYMBOLS.removed}${removed}` : "",
+    changed > 0 ? `${DIFF_SYMBOLS.changed}${changed}` : "",
   ]
     .filter((part) => part !== "")
     .join(" ");

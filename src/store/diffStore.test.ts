@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { diffTopologies, parseTopology, type Topology } from "../core";
 import { specExample, testCatalog } from "../core/testFixtures";
-import { createDiffStore, type DiffBaseline } from "./diffStore";
+import { createDiffStore, type DiffBaseline, marksFor } from "./diffStore";
 
 function load(text: string): Topology {
   const result = parseTopology(text, { catalog: testCatalog });
@@ -75,5 +75,39 @@ describe("差分の状態(SPEC 7.8)", () => {
     store.getState().enable({ status: "loading", path: "/a.yaml" });
     store.getState().recompute(load(specExample));
     expect(store.getState().diff).toBeUndefined();
+  });
+
+  it("図の印は差分と一緒に作り、同じ図なら同じ参照。差分を消すと印も消える", () => {
+    const store = createDiffStore();
+    store.getState().setBaseline(ready);
+    const t1 = load(specExample.replace("Edge Router", "Edge"));
+    store.getState().recompute(t1);
+    const marks = store.getState().marks;
+    expect(marks?.nodes.get("rt1")?.kind).toBe("changed");
+    store.getState().recompute(t1);
+    expect(store.getState().marks).toBe(marks);
+    // 線の印のキーは、その図の Link.id
+    const t2 = load(specExample.replace("label: mgmt", "label: x"));
+    store.getState().recompute(t2);
+    for (const key of store.getState().marks?.links.keys() ?? []) {
+      expect(t2.links.some((l) => l.id === key)).toBe(true);
+    }
+    store.getState().recompute(undefined);
+    expect(store.getState().marks).toBeUndefined();
+    store.getState().recompute(t1);
+    store.getState().disable();
+    expect(store.getState().marks).toBeUndefined();
+  });
+
+  it("marksFor は、差分を計算した図のときだけ印を返す(古い図の印は使わない)", () => {
+    const store = createDiffStore();
+    store.getState().setBaseline(ready);
+    const t1 = load(specExample.replace("Edge Router", "Edge"));
+    store.getState().recompute(t1);
+    expect(marksFor(store.getState(), t1)).toBe(store.getState().marks);
+    // 同じ中身でも、別に読んだ図(Link.id が違う)には返さない
+    expect(
+      marksFor(store.getState(), load(specExample.replace("Edge Router", "Edge"))),
+    ).toBeUndefined();
   });
 });

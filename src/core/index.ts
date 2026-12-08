@@ -40,6 +40,7 @@ export * from "./notes";
 export * from "./pdfPage";
 export * from "./diff";
 export * from "./diffText";
+export * from "./diffMarks";
 export * from "./keys";
 export * from "./settings";
 export * from "./snap";

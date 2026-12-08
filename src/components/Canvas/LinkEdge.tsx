@@ -22,6 +22,7 @@ import {
   bundleName,
   expandIfName,
   type InterfaceInfo,
+  linkDiffLines,
   type JumpTags,
   type LinkLook,
   type Media,
@@ -32,6 +33,7 @@ import {
   selfLoop,
 } from "../../core";
 import { useUi } from "../../store";
+import { type EdgeDiffMark, edgeDiffMembers } from "./diffEdge";
 import { type EdgeBends, iconCenter, liveBends } from "./geometry";
 import { lookVars } from "./linkLook";
 import { openLinksMenu, selectLinks } from "./merged";
@@ -71,6 +73,8 @@ export type LinkEdgeData = {
   merge?: MergedLinks;
   /** 飛び先表示の線(SPEC 7.3)と、手で動かした札の位置。両端と札は JumpLinks が描くので、ここでは描かない */
   jump?: JumpTags;
+  /** Git の差分表示の印(SPEC 7.8)。線の下に太い半透明の線を敷き、ツールチップに変わった項目を出す */
+  diff?: EdgeDiffMark;
 } & EdgeBends;
 
 /** まとめた線の中身(source 側・target 側の IF 名は、線ごとに links と同じ順) */
@@ -109,8 +113,20 @@ export function LinkEdge({ id, source, target, data, selected }: EdgeProps<LinkE
     center = polylineMidpoint(drawn);
   }
 
+  const showIf = (n: string) => (longIfNames ? expandIfName(n) : n);
+  // 差分の印のツールチップ(まとめた線は、線ごとに名前を付ける)
+  const diffLines = data.diff ? linkDiffLines(edgeDiffMembers(data, showIf)) : [];
   return (
     <>
+      {/* SVG の中の <title> だけを使う(HTML の <title> は、React がウィンドウのタイトルにしてしまう) */}
+      {data.diff && <title>{diffLines.join("\n")}</title>}
+      {data.diff && (
+        <path
+          className="link-diff-halo"
+          d={path}
+          style={lookVars(data.look, data.merge !== undefined)}
+        />
+      )}
       <BaseEdge
         id={id}
         path={path}
@@ -124,7 +140,10 @@ export function LinkEdge({ id, source, target, data, selected }: EdgeProps<LinkE
             className={`link-label merge-badge${selected ? " selected" : ""}${selecting ? " clickable nodrag nopan" : ""}`}
             {...(selecting
               ? {
-                  title: `まとめた ${data.merge.links.length} 本の線。クリックで、すべて選択`,
+                  title: [
+                    `まとめた ${data.merge.links.length} 本の線。クリックで、すべて選択`,
+                    ...diffLines,
+                  ].join("\n"),
                   onClick: () => data.merge && selectLinks(data.merge.links),
                   onContextMenu: (e: MouseEvent<HTMLDivElement>) =>
                     data.merge && openLinksMenu(e, data.merge.links),

@@ -5,6 +5,8 @@ import { createStore } from "zustand/vanilla";
 import {
   diffCounts,
   type DiffCounts,
+  diffMarks,
+  type DiffMarks,
   diffTopologies,
   type Issue,
   type Topology,
@@ -33,6 +35,8 @@ export interface DiffState {
   diff?: TopologyDiff;
   /** diff の件数(diff と一緒に作るので、参照が安定している) */
   counts?: DiffCounts;
+  /** 図の印(diff と一緒に作る。forTopology の図のときだけ使えるので、読むときは marksFor を通す) */
+  marks?: DiffMarks;
   /** diff を計算した図(topologyStore の topology の参照)。図の印は、今の図と同じときだけ使う */
   forTopology?: Topology;
   /** オンにする */
@@ -51,7 +55,23 @@ export interface DiffState {
   recompute(current: Topology | undefined): void;
 }
 
-const NO_DIFF = { diff: undefined, counts: undefined, forTopology: undefined };
+const NO_DIFF = {
+  diff: undefined,
+  counts: undefined,
+  marks: undefined,
+  forTopology: undefined,
+};
+
+/**
+ * 今の図(topology)の印。差分を計算した図と違えば undefined(Link.id は図ごとに変わるので、古い印は使えない)。
+ * ストアにある参照をそのまま返す(セレクタで使っても、描き直しが止まらなくならない)
+ */
+export function marksFor(
+  s: Pick<DiffState, "marks" | "forTopology">,
+  topology: Topology,
+): DiffMarks | undefined {
+  return s.forTopology === topology ? s.marks : undefined;
+}
 
 export function createDiffStore() {
   return createStore<DiffState>()((set, get) => ({
@@ -75,6 +95,10 @@ export function createDiffStore() {
         baseline,
         diff: computed.diff,
         counts: diffCounts(computed.diff),
+        marks:
+          baseline.status === "ready"
+            ? diffMarks(computed.diff, baseline.before, computed.forTopology)
+            : undefined,
         forTopology: computed.forTopology,
       });
     },
@@ -88,7 +112,12 @@ export function createDiffStore() {
       }
       if (current === forTopology) return;
       const next = diffTopologies(baseline.before, current);
-      set({ diff: next, counts: diffCounts(next), forTopology: current });
+      set({
+        diff: next,
+        counts: diffCounts(next),
+        marks: diffMarks(next, baseline.before, current),
+        forTopology: current,
+      });
     },
   }));
 }

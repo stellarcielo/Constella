@@ -40,6 +40,41 @@
   box-shadow: 0 0 0 3px var(--error);
 }
 
+/* Git の差分表示の印(SPEC 7.8)。枠は outline(選択の枠線・問題の box-shadow と別)。測る大きさは変えない */
+.device-node.diff-added .device-node-icon,
+.bridge-node.diff-added .bridge-node-box {
+  outline: 2px solid var(--diff-added);
+  outline-offset: 4px;
+}
+
+.device-node.diff-changed .device-node-icon,
+.bridge-node.diff-changed .bridge-node-box {
+  outline: 2px dashed var(--diff-changed);
+  outline-offset: 4px;
+}
+
+/* 増えた・変わったの記号。アイコン・箱の左上に重ねる(右上はゲスト・VLAN の印) */
+.node-diff-badge {
+  position: absolute;
+  top: -6px;
+  left: -9px;
+  min-width: 10px;
+  padding: 0 2px;
+  border: 1px solid var(--bg);
+  border-radius: 4px;
+  background: var(--diff-added);
+  color: var(--bg);
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+}
+
+.node-diff-badge.changed {
+  background: var(--diff-changed);
+}
+
 /* ゲスト(VM・コンテナ)の印。アイコンの右上に重ねる(SPEC 7.3) */
 .device-guest-badge {
   position: absolute;
@@ -56,6 +91,8 @@
 }
 
 .device-node-label {
+  /* 差分の枠の下の辺より手前に描く */
+  position: relative;
   max-width: 100%;
   padding: 1px 6px;
   overflow: hidden;
@@ -134,6 +171,8 @@
 
 .device-node-ip,
 .bridge-node-ip {
+  /* 差分の枠の下の辺より手前に描く */
+  position: relative;
   padding: 0 4px;
   border-radius: 3px;
   background: var(--label-bg);
@@ -257,6 +296,30 @@
 
 .react-flow__edge.problem-error .react-flow__edge-path {
   stroke: var(--error);
+}
+
+/*
+ * 増えた・変わった線の下に敷く、太い半透明の線(SPEC 7.8)。react-flow__edge-path のクラスは付けない
+ * (線の色・選択・問題の規則が掛からないように)。クリックは拾わない
+ */
+.link-diff-halo {
+  fill: none;
+  stroke-width: calc(var(--link-width, 2px) + 8px);
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.react-flow__edge.diff-added .link-diff-halo {
+  stroke: var(--diff-added);
+  stroke-opacity: var(--diff-added-halo, 0.3);
+}
+
+/* 破線は長め(周期 18)にして、無線の 8 5・仮想の 2 4 と分け、縮小しても実線と見分けられるようにする */
+.react-flow__edge.diff-changed .link-diff-halo {
+  stroke: var(--diff-changed);
+  stroke-opacity: var(--diff-changed-halo, 0.4);
+  stroke-dasharray: 12 6;
 }
 
 /* 接続モード */
@@ -613,6 +676,17 @@
 
 .jump-tag.problem-error {
   border-color: var(--error);
+}
+
+/* 差分の印(SPEC 7.8)。枠線は線の色・問題・選択に使うので、outline にする(札の大きさは変えない) */
+.jump-tag.diff-added {
+  outline: 2px solid var(--diff-added);
+  outline-offset: 1px;
+}
+
+.jump-tag.diff-changed {
+  outline: 2px dashed var(--diff-changed);
+  outline-offset: 1px;
 }
 
 .jump-tag.selected {

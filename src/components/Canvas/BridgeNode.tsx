@@ -3,7 +3,7 @@
 // 幅は機器と同じにして、箱を真ん中に置く(線は箱の中心につなぐ)。
 
 import { Handle, type Node, type NodeProps, Position } from "@xyflow/react";
-import type { Severity } from "../../core";
+import { DIFF_SYMBOLS, type NodeDiffMark, nodeDiffLines, type Severity } from "../../core";
 import { useUi } from "../../store";
 
 export type BridgeNodeData = {
@@ -20,6 +20,8 @@ export type BridgeNodeData = {
   vnet?: { zone?: string; tag?: string };
   /** そのブリッジに関する問題のうち、いちばん重いもの */
   problem?: Severity;
+  /** Git の差分表示の印(SPEC 7.8) */
+  diff?: NodeDiffMark;
 };
 
 export type BridgeNodeType = Node<BridgeNodeData, "bridge">;
@@ -31,6 +33,7 @@ export function BridgeNode({ data, selected }: NodeProps<BridgeNodeType>) {
     "bridge-node",
     selected && "selected",
     data.problem && `problem-${data.problem}`,
+    data.diff && `diff-${data.diff.kind}`,
   ];
   const title = data.vnet
     ? [`${data.host} の VNet ${data.name}`, `ゾーン: ${data.vnet.zone ?? "?"}`]
@@ -39,9 +42,17 @@ export function BridgeNode({ data, selected }: NodeProps<BridgeNodeType>) {
         data.vlanAware && `VLAN aware(通す VLAN: ${data.vlans ?? "2-4094"})`,
       ].filter(Boolean);
   return (
-    <div className={classes.filter(Boolean).join(" ")} title={title.join("\n")}>
+    <div
+      className={classes.filter(Boolean).join(" ")}
+      title={[...title, ...nodeDiffLines(data.diff, data.vnet ? "vnet" : "bridge")].join("\n")}
+    >
       <div className="bridge-node-box">
         {data.name}
+        {data.diff && (
+          <span className={`node-diff-badge ${data.diff.kind}`} aria-hidden="true">
+            {DIFF_SYMBOLS[data.diff.kind]}
+          </span>
+        )}
         {data.vnet ? (
           <span className="bridge-vlan-badge">VNet</span>
         ) : (

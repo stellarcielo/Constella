@@ -29,6 +29,9 @@ export interface JumpStub {
   parts: Point[][];
   /** 隠した真ん中を含む線(選んでいるときに、薄い点線で出す) */
   points: readonly Point[];
+  /** Git の差分表示の印(SPEC 7.8)と、そのツールチップ */
+  diff?: "added" | "changed";
+  title?: string;
 }
 
 /** 札。className は media・問題のクラス */
@@ -52,6 +55,8 @@ export interface JumpTagItem {
   links: string[];
   /** もう一方の端の札の中心(クリックで、ここを真ん中にする) */
   target: Point;
+  /** Git の差分表示のツールチップ(SPEC 7.8) */
+  title?: string;
 }
 
 /** ドラッグ中の札(ノードの中心から見た位置) */
@@ -163,12 +168,17 @@ export function JumpLinks({
             <path key={`ghost:${id}`} className="jump-ghost" d={polylinePath(points)} />
           ) : null,
         )}
-        {stubs.map(({ id, className, style, selected, links, parts }) => (
+        {stubs.map(({ id, className, style, selected, links, parts, diff, title }) => (
           <g
             key={id}
             className={`react-flow__edge jump-link ${className}${selected ? " selected" : ""}`}
             style={style}
           >
+            {/* 差分の印(SPEC 7.8): 線の下に太い半透明の線を敷く */}
+            {diff &&
+              parts.map((part, i) => (
+                <path key={`diff:${i}`} className="link-diff-halo" d={polylinePath(part)} />
+              ))}
             {parts.map((part, i) => (
               <path key={i} className="react-flow__edge-path" d={polylinePath(part)} />
             ))}
@@ -181,7 +191,9 @@ export function JumpLinks({
                   d={polylinePath(part)}
                   onClick={() => selectLinks(links)}
                   onContextMenu={(e: MouseEvent<SVGPathElement>) => openLinksMenu(e, links)}
-                />
+                >
+                  {title && <title>{title}</title>}
+                </path>
               ))}
           </g>
         ))}
@@ -201,7 +213,12 @@ export function JumpLinks({
             .join(" ")}
           {...(selecting
             ? {
-                title: `${tag.lines[0]} へ。クリックで向こうの端へ移動、ドラッグで動かす、ダブルクリックで自動の位置に戻す`,
+                title: [
+                  `${tag.lines[0]} へ。クリックで向こうの端へ移動、ドラッグで動かす、ダブルクリックで自動の位置に戻す`,
+                  tag.title,
+                ]
+                  .filter(Boolean)
+                  .join("\n"),
                 onPointerDown: (e: PointerEvent<HTMLDivElement>) => onPointerDown(e, tag),
                 onPointerMove: (e: PointerEvent<HTMLDivElement>) => onPointerMove(e, tag),
                 onPointerUp: () => onPointerUp(tag),

@@ -7,6 +7,7 @@ import { loadBuiltinModels } from "../library";
 import { platform } from "../platform";
 import { createIconsStore, type IconsState } from "./icons";
 import { createDiffStore, type DiffState } from "./diffStore";
+export { marksFor } from "./diffStore";
 import { createRecentFilesStore } from "./recentFiles";
 import { createSettingsStore, type SettingsState } from "./settingsStore";
 import { createTopologyStore, type TopologyState } from "./topologyStore";

@@ -28,7 +28,9 @@ import {
   bundleName,
   type BundleObstacle,
   bundleRings,
+  combineDiffMarks,
   commonLook,
+  type DiffMarkKind,
   endLabelOffset,
   estimateLabelSize,
   estimateNameWidth,
@@ -50,6 +52,8 @@ import {
   type LabelOffset,
   labelKey,
   lineObstacles,
+  linkDiffLines,
+  type LinkDiffMember,
   type LinkLook,
   type Media,
   mergeBadge,
@@ -67,6 +71,7 @@ import { openContextMenu } from "../ContextMenu/open";
 import { BundleRings } from "./BundleRings";
 import { DEVICE_NODE_WIDTH } from "./DeviceNode";
 import { type FanTrunk, FanTrunks } from "./FanTrunks";
+import { edgeDiffMembers } from "./diffEdge";
 import { iconCenter, liveBends } from "./geometry";
 import { type JumpDrag, type JumpStub, type JumpTagItem, JumpLinks } from "./JumpLinks";
 import { Label } from "./LinkEdge";
@@ -118,6 +123,9 @@ interface JumpInfo {
   look: LinkLook;
   /** まとめた線の本数(まとめていなければ 1) */
   merged: number;
+  /** Git の差分表示の印(SPEC 7.8)と、ツールチップに出す線ごとの印と名前 */
+  diff?: DiffMarkKind;
+  diffMembers: LinkDiffMember[];
 }
 
 /** 手で動かせるラベル */
@@ -285,6 +293,8 @@ export function EndLabels() {
             linkId: view.showLinkIds ? data.linkId : undefined,
             look: data.look ?? {},
             merged: data.merge?.links.length ?? 1,
+            diff: data.diff?.kind,
+            diffMembers: edgeDiffMembers(data, show),
           }
         : undefined;
       // まとめた線と飛び先表示の線には輪を描かない(まとめた線は、真ん中の文字に束の名前を添える)
@@ -585,6 +595,8 @@ function jumpParts(
       links: jump.links,
       parts: parts ? [parts.a, parts.b] : [],
       points: moved ? ends.flatMap((tag) => (tag ? [tag.at] : [])) : points,
+      diff: jump.diff,
+      title: linkDiffLines(jump.diffMembers).join("\n") || undefined,
     };
   });
   const tags = layout.tags.map((tag): JumpTagItem => {
@@ -601,6 +613,8 @@ function jumpParts(
     // 札の枠は、札にまとめた線すべてで同じ色(SPEC 4.3)のときだけ、その色にする
     const look = commonLook(members.map(({ jump }) => jump.look));
     const first = members[0];
+    // 差分の印は、札にまとめた線の印を合わせる(SPEC 7.8)
+    const diff = combineDiffMarks(members.map(({ jump }) => jump.diff));
     const center =
       first.item.line.a.node === tag.node ? first.jump.centers.a : first.jump.centers.b;
     return {
@@ -615,8 +629,10 @@ function jumpParts(
         `media-${media}`,
         ...lookClasses({ color: look.color }),
         ...(problem ? [`problem-${problem}`] : []),
+        ...(diff ? [`diff-${diff}`] : []),
       ].join(" "),
       style: lookVars({ color: look.color }),
+      title: linkDiffLines(members.flatMap(({ jump }) => jump.diffMembers)).join("\n") || undefined,
       selected: members.some(({ item }) => item.selected),
       links: members.flatMap(({ jump }) => jump.links),
       target: other?.at ?? tag.at,
