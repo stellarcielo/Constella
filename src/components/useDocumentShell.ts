@@ -13,12 +13,12 @@ import { platform } from "../platform";
 import { openModelManager } from "./ModelManager/managerStore";
 import { openSettings } from "./Settings/settingsOpen";
 import {
+  diffStore,
   recentFilesStore,
   settingsStore,
   topologyStore,
   uiStore,
   useTopology,
-  type ViewOptions,
 } from "../store";
 import { recentLabels } from "../store/recentFiles";
 import { keyBindings } from "../core";
@@ -67,6 +67,7 @@ export function useDocumentShell(): void {
       },
       openModelManager,
       openSettings,
+      toggleDiff: () => void gitDiffCommands.toggle(),
       group: () => runGroupShortcut(false, document.activeElement),
       ungroup: () => runGroupShortcut(true, document.activeElement),
     });
@@ -76,13 +77,23 @@ export function useDocumentShell(): void {
     });
   }, []);
 
-  // 「表示」メニューのチェックを、表示が変わるたびに合わせる(ツールバーで切り替えたときも)
+  // 「表示」メニューのチェックを、表示が変わるたびに合わせる(ツールバー・ステータスバーで切り替えたときも)
   useEffect(() => {
-    const update = (view: ViewOptions) => void platform.setViewMenu(viewMenuState(view));
-    update(uiStore.getState().view);
-    return uiStore.subscribe((state, prev) => {
-      if (state.view !== prev.view) update(state.view);
+    const update = () =>
+      void platform.setViewMenu(
+        viewMenuState(uiStore.getState().view, diffStore.getState().enabled),
+      );
+    update();
+    const offView = uiStore.subscribe((state, prev) => {
+      if (state.view !== prev.view) update();
     });
+    const offDiff = diffStore.subscribe((state, prev) => {
+      if (state.enabled !== prev.enabled) update();
+    });
+    return () => {
+      offView();
+      offDiff();
+    };
   }, []);
 
   // ウィンドウに戻ったら、Git の差分の前の版を読み直す(ターミナルでコミットしたとき。SPEC 7.8)

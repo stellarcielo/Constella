@@ -31,6 +31,7 @@ export const DEFAULT_KEYS = {
   showTransceiver: null,
   showIp: null,
   showVlan: null,
+  toggleDiff: null,
   selectMode: null,
   connectMode: "C",
   autoArrange: null,

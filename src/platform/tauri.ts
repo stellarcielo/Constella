@@ -88,7 +88,12 @@ const VIEW_OPTION_GROUPS: MenuViewOption[][] = [
   ["showIfLabels", "longIfNames", "showTransceiver", "showIp", "showVlan"],
 ];
 let viewItems:
-  | { layers: Map<MenuLayer, CheckMenuItem>; options: Map<MenuViewOption, CheckMenuItem> }
+  | {
+      layers: Map<MenuLayer, CheckMenuItem>;
+      options: Map<MenuViewOption, CheckMenuItem>;
+      /** 前のコミットとの差分(SPEC 7.8) */
+      diff: CheckMenuItem;
+    }
   | undefined;
 let viewState: ViewMenuState | undefined;
 
@@ -98,6 +103,7 @@ async function applyViewMenu(): Promise<void> {
   if (!items || !state) return;
   for (const [layer, item] of items.layers) await item.setChecked(state.layer === layer);
   for (const [option, item] of items.options) await item.setChecked(state.options[option]);
+  await items.diff.setChecked(state.diff);
   // 長い名前は、IF 名を出している間だけ選べる(ツールバーと同じ)
   await items.options.get("longIfNames")?.setEnabled(state.options.showIfLabels);
 }
@@ -427,6 +433,13 @@ export const tauriPlatform: Platform = {
         optionGroups.push(item);
       }
     }
+    // 前のコミットとの差分(SPEC 7.8)。ステータスバーの「差分」とチェックを合わせる
+    const diffItem = await CheckMenuItem.new({
+      text: "前のコミットとの差分",
+      checked: false,
+      action: commands.toggleDiff,
+    });
+    keyItems.set("toggleDiff", diffItem);
     const view = await Submenu.new({
       text: "表示",
       items: [
@@ -436,10 +449,12 @@ export const tauriPlatform: Platform = {
         await layer("l3", "layerL3", "L3(ネットワーク)"),
         ...optionGroups,
         await separator(),
+        diffItem,
+        await separator(),
         await PredefinedMenuItem.new({ item: "Fullscreen", text: "フルスクリーンにする" }),
       ],
     });
-    viewItems = { layers, options };
+    viewItems = { layers, options, diff: diffItem };
     const windowMenu = await Submenu.new({
       text: "ウインドウ",
       items: [

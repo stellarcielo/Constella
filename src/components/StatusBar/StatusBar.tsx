@@ -3,6 +3,7 @@
 
 import { documentName, gitDiffCommands } from "../../commands";
 import { uiStore, useDiff, useTopology, useUi } from "../../store";
+import { useKeyBindings, withKey } from "../keyCommands";
 import { diffStatusView } from "./diffStatus";
 import "./StatusBar.css";
 
@@ -12,6 +13,7 @@ export function StatusBar() {
   const dirty = useTopology((s) => s.dirty);
   const problemsOpen = useUi((s) => s.problemsOpen);
   const changesOpen = useUi((s) => s.changesOpen);
+  const keys = useKeyBindings();
   const errors = issues.filter((i) => i.severity === "error").length;
   const warnings = issues.length - errors;
   // セレクタは真偽値か、ストアにある参照だけを返す(毎回新しいオブジェクトを返すと描き直しが止まらない)
@@ -41,7 +43,10 @@ export function StatusBar() {
           type="button"
           className="statusbar-diff-toggle"
           aria-pressed={diffEnabled}
-          title={diffEnabled ? "前のコミットとの差分を消す" : "前のコミットとの差分を出す"}
+          title={withKey(
+            diffEnabled ? "前のコミットとの差分を消す" : "前のコミットとの差分を出す",
+            keys.toggleDiff,
+          )}
           onClick={() => void gitDiffCommands.toggle()}
         >
           差分

@@ -3,7 +3,7 @@
 // アプリ版ではメニューが受ける(shortcuts.ts の useShortcuts は、それ以外のキーを受ける)。
 
 import { useMemo } from "react";
-import { editCommands, exportCommands, fileCommands } from "../commands";
+import { editCommands, exportCommands, fileCommands, gitDiffCommands } from "../commands";
 import { DEFAULT_KEYS, formatKey, type KeyBindings, type KeyCommandId, keyBindings } from "../core";
 import { settingsStore, topologyStore, uiStore, useSettings, VIEW_LAYERS } from "../store";
 import { keyPlace } from "./editKeys";
@@ -132,6 +132,12 @@ export const KEY_COMMANDS: Record<KeyCommandId, KeyCommand> = {
   },
   showIp: { label: "IP", group: "view", menu: true, run: toggle("showIp") },
   showVlan: { label: "VLAN", group: "view", menu: true, run: toggle("showVlan") },
+  toggleDiff: {
+    label: "前のコミットとの差分",
+    group: "view",
+    menu: true,
+    run: () => void gitDiffCommands.toggle(),
+  },
   selectMode: {
     label: "選択モード",
     group: "tools",

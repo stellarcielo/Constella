@@ -19,7 +19,10 @@ describe("「表示」メニューのチェック(SPEC 6 章)", () => {
         showIp: true,
         showVlan: true,
       },
+      diff: false,
     });
+    // 前のコミットとの差分(SPEC 7.8)のチェック
+    expect(viewMenuState(DEFAULT_VIEW, true).diff).toBe(true);
     const l2 = { ...DEFAULT_VIEW, ...LAYER_PRESETS.l2, showLinkIds: true };
     expect(viewMenuState(l2)).toMatchObject({
       layer: "l2",

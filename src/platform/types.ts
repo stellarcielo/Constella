@@ -32,6 +32,8 @@ export interface MenuCommands {
   openModelManager(): void;
   /** 設定画面を開く(SPEC 6.1) */
   openSettings(): void;
+  /** 前のコミットとの差分を出す・消す(「表示」メニュー。SPEC 7.8) */
+  toggleDiff(): void;
   /** 選んでいる機器でグループを作る・選んでいるグループを解除する(「編集」メニュー。SPEC 7.5) */
   group(): void;
   ungroup(): void;
@@ -59,6 +61,8 @@ export type MenuViewOption = (typeof MENU_VIEW_OPTIONS)[number];
 export interface ViewMenuState {
   layer: MenuLayer | undefined;
   options: Record<MenuViewOption, boolean>;
+  /** 前のコミットとの差分を出しているか(SPEC 7.8) */
+  diff: boolean;
 }
 
 /** メニューの「最近使った項目を開く」に出すファイル */
