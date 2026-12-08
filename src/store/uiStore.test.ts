@@ -248,3 +248,19 @@ describe("uiStore: ブリッジへの接続(フェーズ4-2)", () => {
     expect(store.getState().connect).toEqual({ stage: "idle" });
   });
 });
+
+describe("uiStore: 問題パネルと変更の一覧(SPEC 7.8)", () => {
+  it("同じ場所に出すので、片方を開くともう片方を閉じる。閉じるときは、もう片方に触れない", () => {
+    const ui = createUiStore();
+    ui.getState().setChangesOpen(true);
+    expect(ui.getState()).toMatchObject({ changesOpen: true, problemsOpen: false });
+    ui.getState().setProblemsOpen(true);
+    expect(ui.getState()).toMatchObject({ changesOpen: false, problemsOpen: true });
+    ui.getState().setChangesOpen(true);
+    expect(ui.getState()).toMatchObject({ changesOpen: true, problemsOpen: false });
+    ui.getState().setProblemsOpen(false);
+    expect(ui.getState()).toMatchObject({ changesOpen: true, problemsOpen: false });
+    ui.getState().setChangesOpen(false);
+    expect(ui.getState()).toMatchObject({ changesOpen: false, problemsOpen: false });
+  });
+});

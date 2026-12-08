@@ -58,6 +58,22 @@
   color: #fff;
 }
 
+/* 押すと変更の一覧を開け閉めする(問題の件数のボタンと同じ見た目) */
+.statusbar-diff-open {
+  height: 100%;
+  padding: 0 6px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.statusbar-diff-open:hover,
+.statusbar-diff-open[aria-expanded="true"] {
+  background: var(--hover);
+}
+
 .statusbar-diff-status {
   min-width: 0;
   overflow: hidden;

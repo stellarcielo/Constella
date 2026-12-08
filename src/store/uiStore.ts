@@ -117,6 +117,8 @@ export interface UiState {
   viewRequest: { id: number; viewport?: Viewport; focus?: string[]; center?: Position };
   /** 問題パネルを開いているか */
   problemsOpen: boolean;
+  /** 変更の一覧(Git の差分表示。SPEC 7.8)を開いているか。問題パネルと同じ場所に出し、どちらか一方だけ開く */
+  changesOpen: boolean;
   /** YAML エディタで、この範囲までスクロールして選択する要求(id が変わるたび) */
   editorJump: { id: number; range?: SourceRange };
   /** 開いている右クリックのメニュー(SPEC 7.6) */
@@ -147,6 +149,7 @@ export interface UiState {
   setLayer(layer: ViewLayer): void;
   requestView(request?: { viewport?: Viewport; focus?: string[]; center?: Position }): void;
   setProblemsOpen(open: boolean): void;
+  setChangesOpen(open: boolean): void;
   jumpToYaml(range: SourceRange): void;
   openContextMenu(menu: ContextMenuState): void;
   closeContextMenu(): void;
@@ -165,6 +168,7 @@ export function createUiStore(storage?: ViewStorage) {
     viewRequest: { id: 0 },
     guides: [],
     problemsOpen: false,
+    changesOpen: false,
     editorJump: { id: 0 },
 
     setMode(mode) {
@@ -254,8 +258,13 @@ export function createUiStore(storage?: ViewStorage) {
       set({ viewRequest: { ...request, id: get().viewRequest.id + 1 } });
     },
 
+    // 問題パネルと変更の一覧は同じ場所に出すので、片方を開くともう片方を閉じる
     setProblemsOpen(problemsOpen) {
-      set({ problemsOpen });
+      set(problemsOpen ? { problemsOpen, changesOpen: false } : { problemsOpen });
+    },
+
+    setChangesOpen(changesOpen) {
+      set(changesOpen ? { changesOpen, problemsOpen: false } : { changesOpen });
     },
 
     jumpToYaml(range) {

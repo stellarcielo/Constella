@@ -59,6 +59,10 @@ export const settingsStore = createSettingsStore({
 void settingsStore.getState().reload();
 /** Git の差分表示(SPEC 7.8)。アプリには覚えない */
 export const diffStore = createDiffStore();
+// 差分を切ったら、変更の一覧も閉じる
+diffStore.subscribe((state, prev) => {
+  if (!state.enabled && prev.enabled) uiStore.getState().setChangesOpen(false);
+});
 
 // 接続モードに入ったら選択を外す(接続モードでは選択できないため)
 uiStore.subscribe((state, prev) => {

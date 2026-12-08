@@ -11,6 +11,7 @@ export function StatusBar() {
   const filePath = useTopology((s) => s.filePath);
   const dirty = useTopology((s) => s.dirty);
   const problemsOpen = useUi((s) => s.problemsOpen);
+  const changesOpen = useUi((s) => s.changesOpen);
   const errors = issues.filter((i) => i.severity === "error").length;
   const warnings = issues.length - errors;
   // セレクタは真偽値か、ストアにある参照だけを返す(毎回新しいオブジェクトを返すと描き直しが止まらない)
@@ -45,12 +46,28 @@ export function StatusBar() {
         >
           差分
         </button>
-        {view && (
-          <span className={`statusbar-diff-status statusbar-diff-${view.tone}`} title={view.title}>
-            <span aria-hidden="true">{view.text}</span>
-            <span className="statusbar-diff-sr">{view.spoken}</span>
-          </span>
-        )}
+        {view &&
+          // 読めた・前の版が読めないときは、押すと変更の一覧を開け閉めする(SPEC 7.8)
+          (baseline.status === "ready" || baseline.status === "invalid" ? (
+            <button
+              type="button"
+              className={`statusbar-diff-status statusbar-diff-${view.tone} statusbar-diff-open`}
+              aria-expanded={changesOpen}
+              title={`${view.title}\n${changesOpen ? "クリックで変更の一覧を閉じる" : "クリックで変更の一覧を開く"}`}
+              onClick={() => uiStore.getState().setChangesOpen(!changesOpen)}
+            >
+              <span aria-hidden="true">{view.text}</span>
+              <span className="statusbar-diff-sr">{view.spoken}</span>
+            </button>
+          ) : (
+            <span
+              className={`statusbar-diff-status statusbar-diff-${view.tone}`}
+              title={view.title}
+            >
+              <span aria-hidden="true">{view.text}</span>
+              <span className="statusbar-diff-sr">{view.spoken}</span>
+            </span>
+          ))}
       </div>
       <button
         type="button"

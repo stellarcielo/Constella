@@ -50,7 +50,8 @@ export function describeTarget(
   }
 }
 
-function describeLink(link: Link, show: (iface: string) => string): string {
+/** リンクの表示名(「C001: rt1:Gi0/0 ↔ sw1:Gi0/1」。リンクID があれば前に添える) */
+export function describeLink(link: Link, show: (iface: string) => string): string {
   const end = (ep: Link["a"]) =>
     ep ? endpointToString({ device: ep.device, iface: show(ep.iface) }) : "?";
   // リンクID(SPEC 4.3)があれば、前に添える

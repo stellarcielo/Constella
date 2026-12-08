@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import { diffTopologies, expandIfName, parseTopology, type Topology } from "../../core";
+import { testCatalog } from "../../core/testFixtures";
+import { changeRows, type ChangeRowOptions } from "./changeRows";
+
+function load(text: string): Topology {
+  const result = parseTopology(text, { catalog: testCatalog });
+  if (!result.ok) throw new Error(JSON.stringify(result.issues));
+  return result.topology;
+}
+
+const same = (name: string) => name;
+const options = (patch: Partial<ChangeRowOptions> = {}): ChangeRowOptions => ({
+  catalog: testCatalog,
+  showGuests: true,
+  ifName: same,
+  ...patch,
+});
+
+const before = `constella: 1
+devices:
+  rt1: { model: generic-router-4, label: Edge }
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      Gi0/2: { mode: access, vlan: 10 }
+  old1: { model: generic-server-2 }
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      vmbr0: { type: bridge }
+  vm1: { model: generic-vm, host: pve1 }
+links:
+  - { id: C001, a: rt1:Gi0/0, b: sw1:Gi0/1 }
+  - { a: sw1:Gi0/24, b: old1:eth0 }
+  - { a: vm1:net0, b: pve1:vmbr0 }
+`;
+
+const after = `constella: 1
+devices:
+  rt1: { model: generic-router-4, label: Core }
+  sw1:
+    model: generic-l2switch-24
+    interfaces:
+      Gi0/2: { mode: access, vlan: 20 }
+      Gi0/3: { description: spare }
+  srv4: { model: generic-server-2 }
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      vmbr0: { type: bridge }
+  vm1: { model: generic-vm, host: pve1 }
+  vm2: { model: generic-vm, host: pve1 }
+links:
+  - { id: C001, a: rt1:Gi0/0, b: sw1:Gi0/1, label: up }
+  - { a: sw1:Gi0/6, b: srv4:eth0 }
+  - { a: vm1:net0, b: pve1:vmbr0 }
+  - { a: vm2:net0, b: pve1:vmbr0 }
+`;
+
+function rows(opts = options()) {
+  const b = load(before);
+  const a = load(after);
+  return { rows: changeRows(diffTopologies(b, a), b, a, opts), after: a };
+}
+
+describe("変更の一覧の行(SPEC 7.8)", () => {
+  it("増えた → 変わった → 消えた の順に、それぞれ機器、リンクの順で並べる", () => {
+    expect(rows().rows.map((r) => `${r.kind}:${r.what}:${r.name}`)).toEqual([
+      "added:device:srv4",
+      "added:device:vm2",
+      "added:link:sw1:Gi0/6 ↔ srv4:eth0",
+      "added:link:vm2:net0 ↔ pve1:vmbr0",
+      "changed:device:rt1",
+      "changed:device:sw1",
+      "changed:link:C001: rt1:Gi0/0 ↔ sw1:Gi0/1",
+      "removed:device:old1",
+      "removed:link:sw1:Gi0/24 ↔ old1:eth0",
+    ]);
+  });
+
+  it("変わったものには、変わった項目の要約とすべての行を付ける", () => {
+    const r = rows().rows;
+    const sw1 = r.find((x) => x.name === "sw1");
+    expect(sw1?.summary).toBe("Gi0/2 の vlan: 10 → 20、IF Gi0/3 が増えた");
+    expect(sw1?.details).toEqual(["Gi0/2 の vlan: 10 → 20", "IF Gi0/3 が増えた"]);
+    expect(r.find((x) => x.name === "rt1")?.summary).toBe("label: Edge → Core");
+    expect(r.find((x) => x.name.startsWith("C001"))?.summary).toBe("label: (なし) → up");
+    // 増えた・消えたものには要約が無い
+    expect(r.find((x) => x.name === "srv4")?.summary).toBe("");
+  });
+
+  it("IF 名は「長い名前」の設定に合わせる", () => {
+    const r = rows(options({ ifName: expandIfName })).rows;
+    expect(r.find((x) => x.name === "sw1")?.summary).toBe(
+      "GigabitEthernet0/2 の vlan: 10 → 20、IF GigabitEthernet0/3 が増えた",
+    );
+    expect(r.map((x) => x.name)).toContain("C001: rt1:GigabitEthernet0/0 ↔ sw1:GigabitEthernet0/1");
+  });
+
+  it("今あるものはクリックで選べる(リンクは今の Link.id)。消えたものは選べない", () => {
+    const { rows: r, after: a } = rows();
+    expect(r.find((x) => x.name === "srv4")?.target).toEqual({ kind: "device", id: "srv4" });
+    expect(r.find((x) => x.name.startsWith("C001"))?.target).toEqual({
+      kind: "link",
+      id: a.links[0].id,
+    });
+    for (const row of r.filter((x) => x.kind === "removed")) expect(row.target).toBeUndefined();
+  });
+
+  it("ゲストを隠しているときは、ゲストとブリッジへのリンクの行に「非表示」と添える", () => {
+    expect(rows().rows.some((x) => x.hidden)).toBe(false);
+    const hidden = rows(options({ showGuests: false }))
+      .rows.filter((x) => x.hidden)
+      .map((x) => x.name);
+    expect(hidden).toEqual(["vm2", "vm2:net0 ↔ pve1:vmbr0"]);
+  });
+
+  it("差分が無ければ行も無い。キーは重ならない", () => {
+    const a = load(after);
+    expect(changeRows(diffTopologies(a, load(after)), a, load(after), options())).toEqual([]);
+    const keys = rows().rows.map((x) => x.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});

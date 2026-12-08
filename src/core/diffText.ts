@@ -4,6 +4,7 @@ import {
   type DiffKind,
   type DiffValue,
   type FieldChange,
+  type InterfaceDiff,
   OTHER_SECTIONS,
   type OtherSection,
 } from "./diff";
@@ -131,16 +132,36 @@ export function nodeDiffLines(
       ...capLines(mark.fields.map((f) => fieldChangeText(f, { ifName }))),
     ];
   }
-  const details = [
-    ...mark.fields.map((f) => fieldChangeText(f, { ifName })),
-    ...mark.interfaces.flatMap((i) => {
+  return [
+    DIFF_TOOLTIP_HEADER,
+    ...capLines(changeDetailLines(mark.fields, mark.interfaces, { ifName })),
+  ];
+}
+
+/**
+ * 変わった項目の行(機器・リンクの項目と、IF の増減・変更)。ツールチップ(7-4)と変更の一覧(7-5)で使う
+ */
+export function changeDetailLines(
+  fields: readonly FieldChange[],
+  interfaces: readonly InterfaceDiff[] = [],
+  options: { ifName?: IfNameFormat } = {},
+): string[] {
+  const ifName = options.ifName ?? ((name: string) => name);
+  return [
+    ...fields.map((f) => fieldChangeText(f, { ifName })),
+    ...interfaces.flatMap((i) => {
       const name = ifName(i.name);
       if (i.kind === "added") return [`IF ${name} が増えた`];
       if (i.kind === "removed") return [`IF ${name} が消えた`];
       return i.fields.map((f) => fieldChangeText(f, { prefix: name, ifName }));
     }),
   ];
-  return [DIFF_TOOLTIP_HEADER, ...capLines(details)];
+}
+
+/** 変わった項目を 1 行にまとめる(「、」でつなぎ、max 件を超えたら「ほか N 件」) */
+export function changeSummary(lines: readonly string[], max = 3): string {
+  if (lines.length <= max) return lines.join("、");
+  return `${lines.slice(0, max).join("、")}、ほか ${lines.length - max} 件`;
 }
 
 /** 線のツールチップの、1 本の線(name は「Gi0/1 ↔ Gi0/5」の形) */

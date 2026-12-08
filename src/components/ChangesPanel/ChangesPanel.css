@@ -1,0 +1,95 @@
+/* 変更の一覧(Git の差分表示。SPEC 7.8)。枠・見出し・行の形は問題パネル(ProblemsPanel.css)のものを使う */
+.changes-base {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.changes-refresh {
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.changes-refresh:hover {
+  background: var(--hover);
+}
+
+.changes-note {
+  margin: 4px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.change-symbol {
+  flex: none;
+  width: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.change-symbol.change-added {
+  color: var(--diff-added);
+}
+
+.change-symbol.change-changed {
+  color: var(--diff-changed);
+}
+
+.change-symbol.change-removed {
+  color: var(--text-muted);
+}
+
+.change-what {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.change-name {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.change-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.change-hidden {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+/* クリックできない行(前の版の問題・消えたもの) */
+.changes-static {
+  cursor: default;
+}
+
+.changes-static:hover {
+  background: none;
+}
+
+/* 消えたものは、図に無いので薄く出す */
+.change.change-removed .change-name {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}

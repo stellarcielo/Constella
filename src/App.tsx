@@ -6,6 +6,7 @@ import { SettingsHost } from "./components/Settings/SettingsDialog";
 import { Inspector } from "./components/Inspector/Inspector";
 import { Palette } from "./components/Palette/Palette";
 import { ProblemsPanel } from "./components/ProblemsPanel/ProblemsPanel";
+import { ChangesPanel } from "./components/ChangesPanel/ChangesPanel";
 import { useShortcuts } from "./components/shortcuts";
 import { StatusBar } from "./components/StatusBar/StatusBar";
 import { Toolbar } from "./components/Toolbar/Toolbar";
@@ -20,6 +21,7 @@ function App() {
   useDocumentShell();
   useMediaColorVars();
   const problemsOpen = useUi((s) => s.problemsOpen);
+  const changesOpen = useUi((s) => s.changesOpen);
   const showYaml = useUi((s) => s.view.showYaml);
   return (
     <div className="app">
@@ -40,6 +42,8 @@ function App() {
         </aside>
       </div>
       {problemsOpen && <ProblemsPanel />}
+      {/* 変更の一覧(SPEC 7.8)。問題パネルと同じ場所に出す(どちらか一方だけ開く) */}
+      {changesOpen && <ChangesPanel />}
       <StatusBar />
       {/* 管理画面から開く追加・編集のダイアログが、管理画面より手前に出るように先に置く */}
       <ModelManagerHost />
