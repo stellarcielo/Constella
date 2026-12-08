@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, parseSettings, serializeSettings } from "./settings";
+import { DEFAULT_SETTINGS, parseSettings, resolveTheme, serializeSettings } from "./settings";
 
 describe("アプリの設定(SPEC 6.1 の設定画面)", () => {
   it("ファイルが無いときは既定値(すべて出す)", () => {
@@ -77,5 +77,28 @@ describe("アプリの設定(SPEC 6.1 の設定画面)", () => {
       toolbar: { hidden: [] },
       keys: { newFile: null, exportPdf: "Mod+Shift+P" },
     });
+  });
+
+  it("外観は system・light・dark を読み、ほかはシステムに合わせる。変えたときだけ書く", () => {
+    expect(parseSettings(null).settings.theme).toBe("system");
+    expect(parseSettings(JSON.stringify({ theme: "dark" })).settings.theme).toBe("dark");
+    expect(parseSettings(JSON.stringify({ theme: "light" })).settings.theme).toBe("light");
+    expect(parseSettings(JSON.stringify({ theme: "sepia" })).settings.theme).toBe("system");
+    expect(parseSettings(JSON.stringify({ theme: 1 })).settings.theme).toBe("system");
+    // 外観は知っている項目なので、extra には残さない
+    expect(parseSettings(JSON.stringify({ theme: "dark" })).settings.extra).toEqual({});
+    expect(JSON.parse(serializeSettings({ ...DEFAULT_SETTINGS, theme: "dark" }))).toEqual({
+      version: 1,
+      theme: "dark",
+      toolbar: { hidden: [] },
+    });
+    expect(JSON.parse(serializeSettings(DEFAULT_SETTINGS))).not.toHaveProperty("theme");
+  });
+
+  it("画面の色: ライト・ダークはそのまま、システムに合わせるなら、システムの外観の色", () => {
+    expect(resolveTheme("light", true)).toBe("light");
+    expect(resolveTheme("dark", false)).toBe("dark");
+    expect(resolveTheme("system", true)).toBe("dark");
+    expect(resolveTheme("system", false)).toBe("light");
   });
 });

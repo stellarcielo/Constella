@@ -287,6 +287,11 @@ export const tauriPlatform: Platform = {
     void getCurrentWindow().setTitle(title);
   },
 
+  async setWindowTheme(theme) {
+    // null はシステムの外観に合わせる
+    await getCurrentWindow().setTheme(theme === "system" ? null : theme);
+  },
+
   readClipboardText() {
     return readText();
   },

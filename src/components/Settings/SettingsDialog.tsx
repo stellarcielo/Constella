@@ -16,6 +16,7 @@ import {
   type Media,
   mediaLine,
   RESERVED_KEYS,
+  type Theme,
 } from "../../core";
 import { platform } from "../../platform";
 import { settingsStore, useSettings } from "../../store";
@@ -33,6 +34,7 @@ export function SettingsHost() {
 }
 
 const TABS = [
+  { id: "appearance", label: "外観" },
   { id: "toolbar", label: "ツールバー" },
   { id: "linkColors", label: "線の色" },
   { id: "keys", label: "キー割り当て" },
@@ -42,7 +44,7 @@ type SettingsTab = (typeof TABS)[number]["id"];
 function SettingsDialog() {
   const titleId = useId();
   const tabsId = useId();
-  const [tab, setTab] = useState<SettingsTab>("toolbar");
+  const [tab, setTab] = useState<SettingsTab>("appearance");
   const broken = useSettings((s) => s.broken);
   const writeError = useSettings((s) => s.writeError);
   return createPortal(
@@ -91,6 +93,7 @@ function SettingsDialog() {
           role="tabpanel"
           aria-labelledby={`${tabsId}-${tab}`}
         >
+          {tab === "appearance" && <AppearanceSettings />}
           {tab === "toolbar" && <ToolbarSettings />}
           {tab === "linkColors" && <LinkColorSettings />}
           {tab === "keys" && <KeySettings />}
@@ -103,6 +106,50 @@ function SettingsDialog() {
       </div>
     </div>,
     document.body,
+  );
+}
+
+const THEME_OPTIONS: { theme: Theme; label: string }[] = [
+  { theme: "system", label: "システムに合わせる" },
+  { theme: "light", label: "ライト" },
+  { theme: "dark", label: "ダーク" },
+];
+
+/** 画面の色(外観)を選ぶ */
+function AppearanceSettings() {
+  const theme = useSettings((s) => s.settings.theme);
+  const { setTheme } = settingsStore.getState();
+  return (
+    <>
+      <p className="settings-description">
+        画面の色を選びます。「システムに合わせる」では、システムの外観(ライト・ダーク)が変わると切り替わります。SVG・PNG・PDF
+        の書き出しは、いつもライトの色です。
+      </p>
+      <fieldset className="settings-group">
+        <legend>画面の色</legend>
+        {THEME_OPTIONS.map((option) => (
+          <label key={option.theme} className="settings-check">
+            <input
+              type="radio"
+              name="settings-theme"
+              checked={theme === option.theme}
+              onChange={() => setTheme(option.theme)}
+            />
+            {option.label}
+          </label>
+        ))}
+      </fieldset>
+      <div className="settings-panel-actions">
+        <button
+          type="button"
+          className="dialog-button"
+          disabled={theme === "system"}
+          onClick={() => setTheme("system")}
+        >
+          既定に戻す
+        </button>
+      </div>
+    </>
   );
 }
 

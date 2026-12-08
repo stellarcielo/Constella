@@ -1,6 +1,6 @@
 // OS(実行環境)に関わる処理の窓口。Tauri 版とブラウザ版を差し替えられるようにする。
 
-import type { KeyBindings } from "../core";
+import type { KeyBindings, Theme } from "../core";
 import type { GitBaselineResult } from "./git";
 
 /** メニューバーから呼ぶ操作 */
@@ -121,6 +121,8 @@ export interface Platform {
   readSettings(): Promise<string | null>;
   writeSettings(text: string): Promise<void>;
   setTitle(title: string): void;
+  /** ウインドウの枠(タイトルバー)と右クリックのメニューの色を、外観(SPEC 6.1)に合わせる */
+  setWindowTheme(theme: Theme): Promise<void>;
   /** システムのクリップボードの文字列 */
   readClipboardText(): Promise<string>;
   writeClipboardText(text: string): Promise<void>;

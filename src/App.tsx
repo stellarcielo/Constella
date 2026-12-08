@@ -13,6 +13,7 @@ import { Toolbar } from "./components/Toolbar/Toolbar";
 import { YamlEditor } from "./components/YamlEditor/YamlEditor";
 import { useDocumentShell } from "./components/useDocumentShell";
 import { useMediaColorVars } from "./components/mediaColorVars";
+import { useTheme } from "./components/theme";
 import { useUi } from "./store";
 import "./App.css";
 
@@ -20,6 +21,7 @@ function App() {
   useShortcuts();
   useDocumentShell();
   useMediaColorVars();
+  useTheme();
   const problemsOpen = useUi((s) => s.problemsOpen);
   const changesOpen = useUi((s) => s.changesOpen);
   const showYaml = useUi((s) => s.view.showYaml);

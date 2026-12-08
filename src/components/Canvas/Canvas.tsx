@@ -83,6 +83,7 @@ import {
   topologyStore,
   uiStore,
   useDiff,
+  useSettings,
   useTopology,
   useUi,
 } from "../../store";
@@ -245,6 +246,8 @@ function CanvasInner() {
   const mode = useUi((s) => s.mode);
   const showGuests = useUi((s) => s.view.showGuests);
   const mergeLinks = useUi((s) => s.view.mergeLinks);
+  // 外観(SPEC 6.1)。React Flow の部品(拡大・縮小のボタンなど)の色を合わせる
+  const theme = useSettings((s) => s.settings.theme);
   // Git の差分表示の印(SPEC 7.8)。今の図の印だけ(古い図の印は使わない)。ストアにある参照なので描き直しは増えない
   const marks = useDiff((s) => marksFor(s, topology));
   const {
@@ -608,7 +611,7 @@ function CanvasInner() {
         selectionOnDrag={selecting}
         panOnDrag={PAN_BUTTONS}
         panOnScroll
-        colorMode="system"
+        colorMode={theme}
         minZoom={0.2}
         maxZoom={4}
       >

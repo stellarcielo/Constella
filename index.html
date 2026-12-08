@@ -4,6 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Constella</title>
+    <script>
+      // 外観(SPEC 6.1)。最初の表示から色を合わせる。設定を読むまでは、前に選んだ外観
+      // (components/theme.ts が覚える)を使い、無ければシステムの外観に合わせる
+      (function () {
+        var theme = null;
+        try {
+          theme = localStorage.getItem("constella.theme");
+        } catch (e) {}
+        var dark =
+          theme === "dark" ||
+          (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
   </head>
 
   <body>

@@ -34,7 +34,23 @@ export type ToolbarItem = (typeof TOOLBAR_ITEMS)[number];
  */
 export type MediaColors = Partial<Record<Media, string>>;
 
+/** 画面の色(外観)。system はシステムの外観(ライト・ダーク)に合わせる */
+export const THEMES = ["system", "light", "dark"] as const;
+export type Theme = (typeof THEMES)[number];
+
+export function isTheme(value: unknown): value is Theme {
+  return (THEMES as readonly unknown[]).includes(value);
+}
+
+/** 今の画面の色(system なら、システムがダークか systemDark で決める) */
+export function resolveTheme(theme: Theme, systemDark: boolean): "light" | "dark" {
+  if (theme === "system") return systemDark ? "dark" : "light";
+  return theme;
+}
+
 export interface AppSettings {
+  /** 画面の色(外観。書き出しはいつもライトの色) */
+  theme: Theme;
   toolbar: {
     /** ツールバーに出さない項目(書くのは隠した項目だけ。増えた項目は、最初は出す) */
     hidden: ToolbarItem[];
@@ -47,6 +63,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  theme: "system",
   toolbar: { hidden: [] },
   linkColors: {},
   keys: {},
@@ -54,7 +71,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 /** このアプリが読む項目(ほかは extra に残す) */
-const KNOWN_KEYS = new Set(["version", "toolbar", "linkColors", "keys"]);
+const KNOWN_KEYS = new Set(["version", "theme", "toolbar", "linkColors", "keys"]);
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -72,7 +89,7 @@ export function parseSettings(text: string | null): { settings: AppSettings; ok:
     return { settings: DEFAULT_SETTINGS, ok: false };
   }
   if (!isObject(data)) return { settings: DEFAULT_SETTINGS, ok: false };
-  const { toolbar, linkColors, keys } = data;
+  const { theme, toolbar, linkColors, keys } = data;
   const extra = Object.fromEntries(Object.entries(data).filter(([key]) => !KNOWN_KEYS.has(key)));
   const hidden = isObject(toolbar) && Array.isArray(toolbar.hidden) ? toolbar.hidden : [];
   // 線の色は、media ごとに読む(読めない色は書いていないのと同じ)
@@ -97,6 +114,8 @@ export function parseSettings(text: string | null): { settings: AppSettings; ok:
   }
   return {
     settings: {
+      // 読めない外観は、システムに合わせる
+      theme: isTheme(theme) ? theme : "system",
       toolbar: { hidden: TOOLBAR_ITEMS.filter((item) => hidden.includes(item)) },
       linkColors: colors,
       keys: overrides,
@@ -111,6 +130,8 @@ export function serializeSettings(settings: AppSettings): string {
   const data = {
     ...settings.extra,
     version: SETTINGS_VERSION,
+    // 外観は、システムに合わせない(変えた)ときだけ書く
+    ...(settings.theme !== "system" && { theme: settings.theme }),
     toolbar: { hidden: settings.toolbar.hidden },
     // 色を変えた media だけを書く(並びは media の順)
     ...(Object.keys(settings.linkColors).length > 0 && {

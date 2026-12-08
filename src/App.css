@@ -81,73 +81,72 @@
   background-color: var(--bg);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d1117;
-    --panel: #161b22;
-    --border: #30363d;
-    --hover: #21262d;
-    --text: #e6edf3;
-    --text-muted: #8d96a0;
-    --label-bg: rgb(22 27 34 / 0.92);
-    --accent: #4c8dff;
-    --media-copper: #7d8590;
-    --media-fiber: #f0883e;
-    --media-dac: #58a6ff;
-    --media-wireless: #7d8590;
-    --media-virtual: #7d8590;
+/* ダークの色(SPEC 6.1 の外観。html の data-theme は components/theme.ts と index.html が入れる) */
+:root[data-theme="dark"] {
+  --bg: #0d1117;
+  --panel: #161b22;
+  --border: #30363d;
+  --hover: #21262d;
+  --text: #e6edf3;
+  --text-muted: #8d96a0;
+  --label-bg: rgb(22 27 34 / 0.92);
+  --accent: #4c8dff;
+  --media-copper: #7d8590;
+  --media-fiber: #f0883e;
+  --media-dac: #58a6ff;
+  --media-wireless: #7d8590;
+  --media-virtual: #7d8590;
 
-    --link-red: #ff7b72;
-    --link-orange: #ffa657;
-    --link-yellow: #e3b341;
-    --link-green: #3fb950;
-    --link-blue: #58a6ff;
-    --link-purple: #bc8cff;
-    --link-pink: #f778ba;
-    --link-gray: #8b949e;
+  --link-red: #ff7b72;
+  --link-orange: #ffa657;
+  --link-yellow: #e3b341;
+  --link-green: #3fb950;
+  --link-blue: #58a6ff;
+  --link-purple: #bc8cff;
+  --link-pink: #f778ba;
+  --link-gray: #8b949e;
 
-    --yaml-key: #79c0ff;
-    --yaml-string: #a5d6ff;
-    --yaml-number: #ffa657;
-    --yaml-comment: #8b949e;
-    --yaml-meta: #d2a8ff;
-    --active-line: rgb(255 255 255 / 0.04);
-    --selection: rgb(76 141 255 / 0.3);
-    --search-match: rgb(210 153 34 / 0.35);
-    --error: #f85149;
-    --warning: #d29922;
-    --warning-text: #d29922;
-    --diff-added: #20b088;
-    --diff-changed: #cc66c0;
-    --diff-removed: #8b949e;
+  --yaml-key: #79c0ff;
+  --yaml-string: #a5d6ff;
+  --yaml-number: #ffa657;
+  --yaml-comment: #8b949e;
+  --yaml-meta: #d2a8ff;
+  --active-line: rgb(255 255 255 / 0.04);
+  --selection: rgb(76 141 255 / 0.3);
+  --search-match: rgb(210 153 34 / 0.35);
+  --error: #f85149;
+  --warning: #d29922;
+  --warning-text: #d29922;
+  --diff-added: #20b088;
+  --diff-changed: #cc66c0;
+  --diff-removed: #8b949e;
 
-    --role-cloud: #8d96a0;
-    --role-router: #6ea8ff;
-    --role-firewall: #ff7b72;
-    --role-l3switch: #b392f0;
-    --role-l2switch: #56d364;
-    --role-server: #f0883e;
-    --role-hypervisor: #a9c23f;
-    --role-pc: #39c5cf;
-    --role-ap: #f778ba;
-    --role-generic: #8d96a0;
+  --role-cloud: #8d96a0;
+  --role-router: #6ea8ff;
+  --role-firewall: #ff7b72;
+  --role-l3switch: #b392f0;
+  --role-l2switch: #56d364;
+  --role-server: #f0883e;
+  --role-hypervisor: #a9c23f;
+  --role-pc: #39c5cf;
+  --role-ap: #f778ba;
+  --role-generic: #8d96a0;
 
-    --group-site: #8b949e;
-    --group-site-fill: rgb(139 148 158 / 0.07);
-    --group-rack: #6e7681;
-    --group-rack-fill: rgb(110 118 129 / 0.12);
-    --group-vlan: #b392f0;
-    --group-vlan-fill: rgb(179 146 240 / 0.07);
-    --group-subnet: #56d364;
-    --group-subnet-fill: rgb(86 211 100 / 0.06);
-    --group-as: #ffa657;
-    --group-as-fill: rgb(255 166 87 / 0.06);
-    --group-cluster: #3fb9c4;
-    --group-cluster-fill: rgb(63 185 196 / 0.06);
-    --group-plain: #6e7681;
-    --group-host: #a9c23f;
-    --group-host-fill: rgb(169 194 63 / 0.06);
-  }
+  --group-site: #8b949e;
+  --group-site-fill: rgb(139 148 158 / 0.07);
+  --group-rack: #6e7681;
+  --group-rack-fill: rgb(110 118 129 / 0.12);
+  --group-vlan: #b392f0;
+  --group-vlan-fill: rgb(179 146 240 / 0.07);
+  --group-subnet: #56d364;
+  --group-subnet-fill: rgb(86 211 100 / 0.06);
+  --group-as: #ffa657;
+  --group-as-fill: rgb(255 166 87 / 0.06);
+  --group-cluster: #3fb9c4;
+  --group-cluster-fill: rgb(63 185 196 / 0.06);
+  --group-plain: #6e7681;
+  --group-host: #a9c23f;
+  --group-host-fill: rgb(169 194 63 / 0.06);
 }
 
 body {

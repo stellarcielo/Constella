@@ -181,6 +181,9 @@ export const browserPlatform: Platform = {
     document.title = title;
   },
 
+  // ブラウザの枠の色は変えられない(画面の中は CSS で変える)
+  async setWindowTheme() {},
+
   readClipboardText() {
     return navigator.clipboard.readText();
   },

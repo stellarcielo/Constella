@@ -141,4 +141,20 @@ describe("設定のストア(SPEC 6.1)", () => {
     await flush();
     expect(store.getState().writeError).toBeUndefined();
   });
+
+  it("外観を変えるとすぐ書く。同じ外観なら書かない。システムに合わせるに戻すと、書かない形に戻る", async () => {
+    const { store, writes } = setup(null);
+    await store.getState().reload();
+    store.getState().setTheme("dark");
+    expect(store.getState().settings.theme).toBe("dark");
+    await flush();
+    store.getState().setTheme("dark");
+    await flush();
+    store.getState().setTheme("system");
+    await flush();
+    expect(writes.map((w) => JSON.parse(w))).toEqual([
+      { version: 1, theme: "dark", toolbar: { hidden: [] } },
+      { version: 1, toolbar: { hidden: [] } },
+    ]);
+  });
 });

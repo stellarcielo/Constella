@@ -15,6 +15,7 @@ import {
   type MediaColors,
   parseSettings,
   serializeSettings,
+  type Theme,
   TOOLBAR_ITEMS,
   type ToolbarItem,
 } from "../core";
@@ -32,6 +33,8 @@ export interface SettingsState {
   /** 書けなかったときのメッセージ(設定画面に出す) */
   writeError: string | undefined;
   reload(): Promise<void>;
+  /** 画面の色(外観)を変える。system で既定(システムに合わせる)に戻す */
+  setTheme(theme: Theme): void;
   /** ツールバーの項目を出す・隠す */
   setToolbarItemHidden(item: ToolbarItem, hidden: boolean): void;
   /** ツールバーの項目をすべて出す(既定に戻す) */
@@ -94,6 +97,11 @@ export function createSettingsStore(io: SettingsIo) {
           console.error("設定を読み込めませんでした", e);
           if (!edited) set({ settings: DEFAULT_SETTINGS, broken: true });
         }
+      },
+
+      setTheme(theme) {
+        if (get().settings.theme === theme) return;
+        update((settings) => ({ ...settings, theme }));
       },
 
       setToolbarItemHidden(item, hidden) {
