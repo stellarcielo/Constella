@@ -40,6 +40,8 @@
      意味は記号と実線・破線でも伝える */
   --diff-added: #009e73;
   --diff-changed: #b95ba4;
+  /* 消えたもの(ゴースト)は、薄い灰色の破線 */
+  --diff-removed: #7d8590;
   /* 線の下に敷く半透明の線の濃さ(テーマで変えない) */
   --diff-added-halo: 0.3;
   --diff-changed-halo: 0.4;
@@ -117,6 +119,7 @@
     --warning-text: #d29922;
     --diff-added: #20b088;
     --diff-changed: #cc66c0;
+    --diff-removed: #8b949e;
 
     --role-cloud: #8d96a0;
     --role-router: #6ea8ff;

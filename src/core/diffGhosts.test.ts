@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import { diffTopologies } from "./diff";
+import {
+  diffGhosts,
+  ghostPosition,
+  ghostsToPlace,
+  placeGhosts,
+  placeNearNeighbors,
+} from "./diffGhosts";
+import { parseTopology } from "./parse";
+import { testCatalog } from "./testFixtures";
+import type { Topology } from "./types";
+
+function load(text: string): Topology {
+  const result = parseTopology(text, { catalog: testCatalog });
+  if (!result.ok) throw new Error(JSON.stringify(result.issues));
+  return result.topology;
+}
+
+function ghostsOf(beforeText: string, afterText: string) {
+  const before = load(beforeText);
+  const after = load(afterText);
+  return {
+    ghosts: diffGhosts(diffTopologies(before, after), before, after, testCatalog),
+    before,
+    after,
+  };
+}
+
+const base = `constella: 1
+devices:
+  rt1: { model: generic-router-4 }
+  sw1: { model: generic-l2switch-24 }
+  old1: { model: generic-server-2, label: Old }
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      vmbr0: { type: bridge }
+      vmbr1: { type: bridge }
+  vm1: { model: generic-vm, host: pve1 }
+links:
+  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }
+  - { a: rt1:Gi0/1, b: sw1:Gi0/2 }
+  - { a: sw1:Gi0/24, b: old1:eth0 }
+  - { a: vm1:net0, b: pve1:vmbr1 }
+layout:
+  rt1: { x: 0, y: 0 }
+  old1: { x: 300, y: 200 }
+`;
+
+describe("消えたもの(ゴースト。SPEC 7.8)", () => {
+  it("同じ図にはゴーストが無い", () => {
+    const { ghosts } = ghostsOf(base, base);
+    expect(ghosts).toEqual({ nodes: [], links: [] });
+  });
+
+  it("消えた機器と、そこにつながっていた線。今もある端は今のノード、消えた端はゴースト", () => {
+    const after = base
+      .replace("  old1: { model: generic-server-2, label: Old }\n", "")
+      .replace("  - { a: sw1:Gi0/24, b: old1:eth0 }\n", "");
+    const { ghosts } = ghostsOf(base, after);
+    expect(ghosts.nodes).toEqual([{ id: "old1", kind: "device", label: "Old", guest: false }]);
+    expect(ghosts.links).toEqual([
+      {
+        key: "link:2",
+        a: { node: "sw1", ghost: false },
+        b: { node: "old1", ghost: true },
+        overlaps: false,
+        jump: false,
+      },
+    ]);
+  });
+
+  it("今の線が同じ 2 台の間にあれば、重なると印を付ける。飛び先表示の 2 台なら、そのことも付ける", () => {
+    const removed = base.replace("  - { a: rt1:Gi0/1, b: sw1:Gi0/2 }\n", "");
+    expect(ghostsOf(base, removed).ghosts.links[0]).toMatchObject({ overlaps: true, jump: false });
+    const jumped = `${removed}  _jumps: [ rt1 sw1 ]\n`;
+    expect(ghostsOf(base, jumped).ghosts.links[0]).toMatchObject({ jump: true });
+  });
+
+  it("消えたブリッジと、ブリッジでなくなった IF の箱。消えたホストの箱とゲストも", () => {
+    const noVmbr1 = base
+      .replace("      vmbr1: { type: bridge }\n", "")
+      .replace("  - { a: vm1:net0, b: pve1:vmbr1 }\n", "");
+    const { ghosts } = ghostsOf(base, noVmbr1);
+    expect(ghosts.nodes).toEqual([
+      { id: "pve1:vmbr1", kind: "bridge", label: "vmbr1", guest: true },
+    ]);
+    // 線の端は、消えた箱のゴースト
+    expect(ghosts.links[0]).toMatchObject({
+      a: { node: "vm1", ghost: false },
+      b: { node: "pve1:vmbr1", ghost: true },
+    });
+    const notBridge = base.replace("vmbr1: { type: bridge }", "vmbr1: { description: x }");
+    expect(ghostsOf(base, notBridge).ghosts.nodes.map((n) => n.id)).toEqual(["pve1:vmbr1"]);
+    const noHost = base
+      .replace(/ {2}pve1:\n(?: {4}.*\n)+/, "")
+      .replace("  vm1: { model: generic-vm, host: pve1 }\n", "")
+      .replace("  - { a: vm1:net0, b: pve1:vmbr1 }\n", "");
+    const host = ghostsOf(base, noHost).ghosts;
+    expect(host.nodes.map((n) => `${n.id}:${n.kind}:${n.guest}`)).toEqual([
+      "pve1:device:false",
+      "vm1:device:true",
+      "pve1:vmbr0:bridge:true",
+      "pve1:vmbr1:bridge:true",
+    ]);
+    expect(host.links[0]).toMatchObject({
+      a: { node: "vm1", ghost: true },
+      b: { node: "pve1:vmbr1", ghost: true },
+    });
+  });
+
+  it("位置: 前の版の座標を使い、無ければ並べた位置。座標も並べた位置も無いものを、並べる相手にする", () => {
+    const after = base
+      .replace("  old1: { model: generic-server-2, label: Old }\n", "")
+      .replace("  rt1: { model: generic-router-4 }\n", "")
+      .replace(/ {2}- \{ a: rt1.*\n/g, "")
+      .replace("  - { a: sw1:Gi0/24, b: old1:eth0 }\n", "");
+    const { ghosts, before } = ghostsOf(base, after);
+    expect(ghosts.nodes.map((n) => n.id)).toEqual(["rt1", "old1"]);
+    expect(ghostPosition("old1", before, new Map())).toEqual({ x: 300, y: 200 });
+    expect(ghostsToPlace(ghosts, before, new Map())).toEqual([]);
+    const noLayout = load(base.replace(/layout:\n(.*\n)*/, ""));
+    expect(ghostsToPlace(ghosts, noLayout, new Map([["rt1", { x: 1, y: 1 }]]))).toEqual(["old1"]);
+  });
+
+  it("同じ位置に増えた機器があれば、少しずらして、その機器の ID を添える", () => {
+    const ghosts = {
+      nodes: [
+        { id: "old1", kind: "device" as const, label: "old1", guest: false },
+        { id: "pve1:vmbr1", kind: "bridge" as const, label: "vmbr1", guest: true },
+      ],
+      links: [],
+    };
+    const at = { x: 100, y: 100 };
+    const placed = placeGhosts(ghosts, () => at, [{ id: "new1", position: { x: 104, y: 97 } }]);
+    expect(placed[0]).toMatchObject({ position: { x: 118, y: 118 }, nearAdded: "new1" });
+    // 箱はずらさない
+    expect(placed[1]).toMatchObject({ position: at });
+    expect(placed[1].nearAdded).toBeUndefined();
+    // 離れていればずらさない
+    const far = placeGhosts(ghosts, () => at, [{ id: "new1", position: { x: 200, y: 100 } }]);
+    expect(far[0].nearAdded).toBeUndefined();
+    // 位置の分からないゴーストは入れない
+    expect(placeGhosts(ghosts, () => undefined, [])).toEqual([]);
+  });
+
+  it("座標の無い消えた機器は、前につながっていた機器のまわりに置く。つながりが無ければ置かない", () => {
+    const before = load(base.replace(/layout:\n(.*\n)*/, ""));
+    const positions = new Map([["sw1", { x: 400, y: 100 }]]);
+    const placed = placeNearNeighbors(["old1", "vm1"], before, (id) => positions.get(id));
+    expect(placed.get("old1")).toEqual({ x: 400, y: 230 });
+    // vm1 のつながる先(pve1 の箱)の位置は分からないので置かない
+    expect(placed.has("vm1")).toBe(false);
+    // 今の機器がいる場所には置かず、次に近い空いた場所にする
+    const avoided = placeNearNeighbors(["old1"], before, (id) => positions.get(id), [
+      { x: 400, y: 230 },
+    ]);
+    expect(avoided.get("old1")).toEqual({ x: 530, y: 100 });
+  });
+});

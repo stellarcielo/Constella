@@ -722,6 +722,90 @@
   cursor: pointer;
 }
 
+/*
+ * Git の差分表示の、消えたもの(ゴースト。SPEC 7.8)。前のコミットの位置に薄い破線で描く。
+ * グループの枠と同じく、線や機器より後ろに描き、クリックは拾わない
+ */
+.diff-ghosts {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.diff-ghost-box {
+  fill: none;
+  stroke: var(--diff-removed);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  opacity: 0.85;
+}
+
+.diff-ghost-label {
+  fill: var(--diff-removed);
+  font-size: 12px;
+  text-anchor: middle;
+  text-decoration: line-through;
+}
+
+.diff-ghost-badge rect {
+  fill: var(--diff-removed);
+}
+
+.diff-ghost-badge text {
+  fill: var(--bg);
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+.diff-ghost-link {
+  stroke: var(--diff-removed);
+  stroke-width: 2;
+  stroke-dasharray: 6 5;
+  opacity: 0.75;
+}
+
+/* 一覧から移ったゴースト: 2 秒強調し、その間に 3 回点滅させる(動きを減らす設定のときは、強調だけ) */
+.diff-ghost.focused .diff-ghost-box,
+.diff-ghost-link.focused {
+  animation: diff-ghost-focus 2s linear 1;
+}
+
+.diff-ghost.focused,
+.diff-ghost-link.focused {
+  animation:
+    diff-ghost-focus 2s linear 1,
+    diff-ghost-blink 0.5s ease-in-out 3;
+}
+
+@keyframes diff-ghost-focus {
+  0%,
+  100% {
+    stroke: var(--accent);
+    stroke-width: 2.5;
+  }
+}
+
+@keyframes diff-ghost-blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .diff-ghost.focused {
+    animation: none;
+  }
+
+  .diff-ghost-link.focused {
+    animation: diff-ghost-focus 2s linear 1;
+  }
+}
+
 /* グループの枠(フェーズ3-1)。枠は線や機器より後ろに描く(表示領域の中で z-index を負にする) */
 .group-frames {
   position: absolute;

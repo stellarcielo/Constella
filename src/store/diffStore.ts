@@ -9,6 +9,7 @@ import {
   type DiffMarks,
   diffTopologies,
   type Issue,
+  type Position,
   type Topology,
   type TopologyDiff,
 } from "../core";
@@ -39,6 +40,11 @@ export interface DiffState {
   marks?: DiffMarks;
   /** diff を計算した図(topologyStore の topology の参照)。図の印は、今の図と同じときだけ使う */
   forTopology?: Topology;
+  /**
+   * 座標の無かったゴースト(消えたもの)を、自動で並べた位置(前の版のノードの ID → 左上の位置)。
+   * 比べる相手(baseline.before)が変わると空に戻す
+   */
+  ghostPositions: ReadonlyMap<string, Position>;
   /** オンにする */
   enable(baseline: DiffBaseline): void;
   /** オフにする(比べる相手と差分も消す) */
@@ -53,7 +59,11 @@ export interface DiffState {
    * 前と同じ図なら何もしない
    */
   recompute(current: Topology | undefined): void;
+  /** ゴーストの位置を足す(before が今の比べる相手のときだけ) */
+  addGhostPositions(before: Topology, positions: ReadonlyMap<string, Position>): void;
 }
+
+const NO_GHOSTS: ReadonlyMap<string, Position> = new Map();
 
 const NO_DIFF = {
   diff: undefined,
@@ -77,21 +87,28 @@ export function createDiffStore() {
   return createStore<DiffState>()((set, get) => ({
     enabled: false,
     baseline: { status: "idle" },
+    ghostPositions: NO_GHOSTS,
 
     enable(baseline) {
-      set({ enabled: true, baseline, ...NO_DIFF });
+      set({ enabled: true, baseline, ...NO_DIFF, ghostPositions: NO_GHOSTS });
     },
 
     disable() {
-      set({ enabled: false, baseline: { status: "idle" }, ...NO_DIFF });
+      set({ enabled: false, baseline: { status: "idle" }, ...NO_DIFF, ghostPositions: NO_GHOSTS });
     },
 
     setBaseline(baseline, computed) {
+      // 前の版が変わったら、ゴーストの位置は並べ直す
+      const prev = get().baseline;
+      const sameBefore =
+        prev.status === "ready" && baseline.status === "ready" && prev.before === baseline.before;
+      const ghosts = sameBefore ? {} : { ghostPositions: NO_GHOSTS };
       if (!computed) {
-        set({ baseline, ...NO_DIFF });
+        set({ baseline, ...NO_DIFF, ...ghosts });
         return;
       }
       set({
+        ...ghosts,
         baseline,
         diff: computed.diff,
         counts: diffCounts(computed.diff),
@@ -101,6 +118,12 @@ export function createDiffStore() {
             : undefined,
         forTopology: computed.forTopology,
       });
+    },
+
+    addGhostPositions(before, positions) {
+      const { baseline, ghostPositions } = get();
+      if (baseline.status !== "ready" || baseline.before !== before || positions.size === 0) return;
+      set({ ghostPositions: new Map([...ghostPositions, ...positions]) });
     },
 
     recompute(current) {

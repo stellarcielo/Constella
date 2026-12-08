@@ -97,6 +97,7 @@ import { EndLabels } from "./EndLabels";
 import { GroupFrames } from "./GroupFrames";
 import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH, DeviceNode, type DeviceNodeType } from "./DeviceNode";
 import { edgeDiff } from "./diffEdge";
+import { DiffGhosts } from "./DiffGhosts";
 import { iconCenter } from "./geometry";
 import { LinkEdge, type LinkEdgeType } from "./LinkEdge";
 import { lookClasses } from "./linkLook";
@@ -618,6 +619,8 @@ function CanvasInner() {
         <BendHandles />
         <SnapGuides />
         <GroupFrames />
+        {/* Git の差分表示の、消えたもの(SPEC 7.8)。線や機器より後ろに描き、クリックは拾わない */}
+        <DiffGhosts />
         <ConnectOverlay />
       </ReactFlow>
       <ContextMenu />

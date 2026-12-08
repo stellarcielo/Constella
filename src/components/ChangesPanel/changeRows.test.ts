@@ -122,4 +122,11 @@ describe("変更の一覧の行(SPEC 7.8)", () => {
     const keys = rows().rows.map((x) => x.key);
     expect(new Set(keys).size).toBe(keys.length);
   });
+
+  it("消えたものの行には、ゴーストのキーを付ける(機器は ID、リンクは前の版の番号)", () => {
+    const r = rows().rows.filter((x) => x.kind === "removed");
+    expect(r.map((x) => x.ghost)).toEqual(["old1", "link:1"]);
+    for (const row of rows().rows.filter((x) => x.kind !== "removed"))
+      expect(row.ghost).toBeUndefined();
+  });
 });

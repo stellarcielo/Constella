@@ -6,6 +6,7 @@ import {
   changeDetailLines,
   changeSummary,
   type DiffKind,
+  ghostLinkKey,
   type IssueTarget,
   isBridgeEndpoint,
   type Link,
@@ -31,6 +32,8 @@ export interface ChangeRow {
   hidden: boolean;
   /** クリックで選ぶもの(今あるものだけ。消えたものは undefined) */
   target?: IssueTarget;
+  /** 消えたもののゴーストのキー(クリックで、その位置へ移って目立たせる) */
+  ghost?: string;
 }
 
 export interface ChangeRowOptions {
@@ -83,6 +86,7 @@ export function changeRows(
         details,
         hidden: hiddenDevice(t, d.id, options),
         target: kind === "removed" ? undefined : { kind: "device", id: d.id },
+        ghost: kind === "removed" ? d.id : undefined,
       });
     }
     for (const l of diff.links) {
@@ -102,6 +106,7 @@ export function changeRows(
         details,
         hidden: hiddenLink(t, link, options),
         target: kind === "removed" ? undefined : { kind: "link", id: link.id },
+        ghost: kind === "removed" && index !== undefined ? ghostLinkKey(index) : undefined,
       });
     }
   }

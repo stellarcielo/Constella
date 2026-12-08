@@ -119,6 +119,8 @@ export interface UiState {
   problemsOpen: boolean;
   /** 変更の一覧(Git の差分表示。SPEC 7.8)を開いているか。問題パネルと同じ場所に出し、どちらか一方だけ開く */
   changesOpen: boolean;
+  /** 一覧から移った、目立たせるゴースト(消えたもの)のキー。id は、同じものを続けて選んだときも目立たせ直すため */
+  ghostFocus?: { key: string; id: number };
   /** YAML エディタで、この範囲までスクロールして選択する要求(id が変わるたび) */
   editorJump: { id: number; range?: SourceRange };
   /** 開いている右クリックのメニュー(SPEC 7.6) */
@@ -150,6 +152,8 @@ export interface UiState {
   requestView(request?: { viewport?: Viewport; focus?: string[]; center?: Position }): void;
   setProblemsOpen(open: boolean): void;
   setChangesOpen(open: boolean): void;
+  /** ゴースト(消えたもの)を目立たせる(SPEC 7.8) */
+  focusGhost(key: string): void;
   jumpToYaml(range: SourceRange): void;
   openContextMenu(menu: ContextMenuState): void;
   closeContextMenu(): void;
@@ -265,6 +269,10 @@ export function createUiStore(storage?: ViewStorage) {
 
     setChangesOpen(changesOpen) {
       set(changesOpen ? { changesOpen, problemsOpen: false } : { changesOpen });
+    },
+
+    focusGhost(key) {
+      set({ ghostFocus: { key, id: (get().ghostFocus?.id ?? 0) + 1 } });
     },
 
     jumpToYaml(range) {

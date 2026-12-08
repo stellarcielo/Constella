@@ -16,6 +16,7 @@ import {
 import { createEditCommands } from "./edit";
 import { createExportCommands } from "./export";
 import { createFileCommands } from "./files";
+import { createGhostPlacement } from "./ghostPlacement";
 import { createGitDiffCommands } from "./gitDiff";
 import { rasterizeSvg } from "./rasterize";
 
@@ -101,5 +102,8 @@ export const gitDiffCommands = createGitDiffCommands({
   store: topologyStore,
   diff: diffStore,
 });
+
+// 座標の無いゴースト(消えたもの)の位置を、差分の状態を見て並べる(SPEC 7.8)
+createGhostPlacement({ store: topologyStore, diff: diffStore });
 
 export { documentName } from "./files";

@@ -1,10 +1,12 @@
 // 変更の一覧(Git の差分表示。SPEC 7.8)。ステータスバーの件数をクリックすると開く。問題パネルと同じ場所に出す。
 // 増えた → 変わった → 消えた の順に、機器、リンクの順で並べる。今ある機器・リンクの行をクリックすると、
-// それを選んで表示を合わせ、YAML エディタを出していれば該当行へ移る。消えたものの行はクリックできない。
+// それを選んで表示を合わせ、YAML エディタを出していれば該当行へ移る。消えたものの行をクリックすると、
+// 前のコミットの位置(ゴースト)へ表示を動かして、目立たせる。
 
 import { useMemo } from "react";
 import {
   diffCounts,
+  diffGhosts,
   DIFF_SYMBOLS,
   type DiffKind,
   type IssueTarget,
@@ -16,12 +18,14 @@ import {
 import { gitDiffCommands } from "../../commands";
 import {
   type DiffBaseline,
+  nodePosition,
   topologyStore,
   uiStore,
   useDiff,
   useTopology,
   useUi,
 } from "../../store";
+import { ghostCenter, ghostFocusPoint, ghostScene } from "../Canvas/ghostGeometry";
 import { issueFocus } from "../ProblemsPanel/targets";
 import {
   describeBase,
@@ -56,6 +60,13 @@ function select(target: IssueTarget): void {
   if (focus.devices.length > 0) ui.requestView({ focus: focus.devices });
 }
 
+/** ゴースト(消えたもの)の位置へ表示を動かして、目立たせる */
+function focusGhost(key: string, point: { x: number; y: number } | undefined): void {
+  const ui = uiStore.getState();
+  if (point) ui.requestView({ center: point });
+  ui.focusGhost(key);
+}
+
 export function ChangesPanel() {
   const baseline = useDiff((s) => s.baseline);
   const diff = useDiff((s) => s.diff);
@@ -64,6 +75,8 @@ export function ChangesPanel() {
   const catalog = useTopology((s) => s.catalog);
   const yamlBroken = useTopology((s) => s.yamlErrors.length > 0);
   const showGuests = useUi((s) => s.view.showGuests);
+  const autoPositions = useTopology((s) => s.autoPositions);
+  const placed = useDiff((s) => s.ghostPositions);
   const ifName = useIfNameFormatter();
 
   const rows = useMemo(
@@ -74,6 +87,28 @@ export function ChangesPanel() {
     [baseline, diff, forTopology, catalog, showGuests, ifName],
   );
   const counts = diff ? diffCounts(diff) : undefined;
+  // ゴーストの位置(消えた行から移る先と、同じ位置に増えた機器)。今の図の位置はストアから読む
+  const scene = useMemo(() => {
+    if (baseline.status !== "ready" || !diff || forTopology !== topology) return undefined;
+    const ghosts = diffGhosts(diff, baseline.before, topology, catalog);
+    return ghostScene({
+      ghosts,
+      before: baseline.before,
+      placed,
+      live: (id) => {
+        const position = nodePosition(topology, autoPositions, id);
+        const kind = topology.devices.has(id) ? "device" : "bridge";
+        return position && { center: ghostCenter(kind, position), hidden: false };
+      },
+      added: diff.devices
+        .filter((d) => d.kind === "added")
+        .map((d) => ({ id: d.id, position: nodePosition(topology, autoPositions, d.id) })),
+      showGuests: true,
+    });
+  }, [baseline, diff, forTopology, topology, catalog, placed, autoPositions]);
+  const nearAdded = new Map(
+    (scene?.nodes ?? []).flatMap((n) => (n.nearAdded ? [[n.id, n.nearAdded] as const] : [])),
+  );
 
   const header =
     baseline.status === "ready" || baseline.status === "invalid"
@@ -115,6 +150,8 @@ export function ChangesPanel() {
         diff={diff}
         rows={rows}
         topologyMatches={forTopology === topology}
+        nearAdded={nearAdded}
+        onGhost={(key) => focusGhost(key, scene && ghostFocusPoint(scene, key))}
       />
     </section>
   );
@@ -126,11 +163,17 @@ function ChangesBody({
   diff,
   rows,
   topologyMatches,
+  nearAdded,
+  onGhost,
 }: {
   baseline: DiffBaseline;
   diff: TopologyDiff | undefined;
   rows: ChangeRow[];
   topologyMatches: boolean;
+  /** 消えた機器の ID → 同じ位置に増えた機器の ID */
+  nearAdded: ReadonlyMap<string, string>;
+  /** 消えた行をクリックした(ゴーストのキー) */
+  onGhost(key: string): void;
 }) {
   if (baseline.status === "idle" || baseline.status === "loading") {
     return <p className="problems-empty">読み込み中…</p>;
@@ -179,6 +222,7 @@ function ChangesBody({
   return (
     <ul className="problems-list">
       {rows.map((row) => {
+        const near = row.ghost === undefined ? undefined : nearAdded.get(row.ghost);
         const content = (
           <>
             <span className={`change-symbol change-${row.kind}`} aria-label={KIND_LABELS[row.kind]}>
@@ -187,6 +231,7 @@ function ChangesBody({
             <span className="change-what">{row.what === "device" ? "機器" : "リンク"}</span>
             <span className="change-name">{row.name}</span>
             {row.summary && <span className="change-summary">{row.summary}</span>}
+            {near && <span className="change-summary">同じ位置に増えた機器 {near}</span>}
             {row.hidden && <span className="change-hidden">非表示</span>}
           </>
         );
@@ -194,7 +239,7 @@ function ChangesBody({
           `${KIND_LABELS[row.kind]}${row.what === "device" ? "機器" : "リンク"}: ${row.name}`,
           ...row.details,
         ].join("\n");
-        const target = row.target;
+        const { target, ghost } = row;
         return (
           <li key={row.key}>
             {target ? (
@@ -206,11 +251,17 @@ function ChangesBody({
               >
                 {content}
               </button>
-            ) : (
-              <div
-                className={`problem change change-${row.kind} changes-static`}
-                title={`${title}\n(前のコミットにだけあるので、図では選べません)`}
+            ) : ghost ? (
+              <button
+                type="button"
+                className={`problem change change-${row.kind}`}
+                title={`${title}\nクリックで、前のコミットの位置(薄い破線)へ移る`}
+                onClick={() => onGhost(ghost)}
               >
+                {content}
+              </button>
+            ) : (
+              <div className={`problem change change-${row.kind} changes-static`} title={title}>
                 {content}
               </div>
             )}
