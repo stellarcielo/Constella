@@ -158,4 +158,27 @@ describe("消えたもの(ゴースト。SPEC 7.8)", () => {
     ]);
     expect(avoided.get("old1")).toEqual({ x: 530, y: 100 });
   });
+
+  it("端が変わった線は、前の線もゴーストにする。今も同じ 2 台の間なら描かない", () => {
+    const withOld = base.replace(
+      "  - { a: sw1:Gi0/24, b: old1:eth0 }\n",
+      "  - { a: sw1:Gi0/24, b: old1:eth0 }\n  - { a: rt1:Gi0/2, b: old1:eth1 }\n",
+    );
+    // rt1:Gi0/2 の先を old1 から sw1 へ(つなぎ替え): 前の線 rt1 ↔ old1 を描く
+    const rewired = withOld.replace("a: rt1:Gi0/2, b: old1:eth1", "a: rt1:Gi0/2, b: sw1:Gi0/3");
+    const { ghosts } = ghostsOf(withOld, rewired);
+    expect(ghosts.nodes).toEqual([]);
+    expect(ghosts.links).toEqual([
+      {
+        key: "link:3",
+        a: { node: "rt1", ghost: false },
+        b: { node: "old1", ghost: false },
+        overlaps: false,
+        jump: false,
+      },
+    ]);
+    // 同じ 2 台の間のまま、ポートだけ替えた: 描かない
+    const port = withOld.replace("a: rt1:Gi0/2, b: old1:eth1", "a: rt1:Gi0/3, b: old1:eth1");
+    expect(ghostsOf(withOld, port).ghosts.links).toEqual([]);
+  });
 });

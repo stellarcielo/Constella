@@ -8,12 +8,13 @@
 // - グループ・SDN・テキスト・meta・位置などは、変わったかどうかだけを調べる(otherSections)。
 // - 結果はそのまま JSON にできる形(Map やメモリ上の uid は入れない)。
 
-import { parseBridgeKey } from "./bridges";
+import { isBridgeEndpoint, parseBridgeKey } from "./bridges";
 import { parseBendKey } from "./bendKeys";
 import { bendKeyNorm } from "./bends";
 import { ifNameKey } from "./ifname";
 import { labelKeyNorm } from "./labelLayout";
 import { parseTopology } from "./parse";
+import { allowsManyLinks, portTypeOf } from "./ports";
 import { endpointToString } from "./topology";
 import type {
   Device,
@@ -62,15 +63,23 @@ export interface DeviceDiff {
   interfaces: InterfaceDiff[];
 }
 
+export type LinkMatch = "endpoints" | "link-id" | "one-end";
+
 export interface LinkDiff {
   kind: DiffKind;
   /** 前の版の links の番号(消えた・変わったとき) */
   before?: number;
   /** 今の版の links の番号(増えた・変わったとき) */
   after?: number;
-  /** 対応させた決め手(変わったとき)。endpoints = 両端の組、link-id = 同じリンクID */
-  matchedBy?: "endpoints" | "link-id";
-  /** 変わった項目(kind が changed のときだけ)。両端が変わったときは ends */
+  /**
+   * 対応させた決め手(変わったとき)。endpoints = 両端の組、link-id = 同じリンクID、
+   * one-end = 片方の端だけが同じ(ケーブルの片側の挿し替え)
+   */
+  matchedBy?: LinkMatch;
+  /**
+   * 変わった項目(kind が changed のときだけ)。リンクID で対応させて両端が変わったときは ends、
+   * 片方の端だけが変わったときは end(変わった側の端の、前と今)
+   */
   fields: FieldChange[];
 }
 
@@ -345,6 +354,27 @@ function endsOf(link: Link): string[] {
   return [endText(link, "a"), endText(link, "b")].sort();
 }
 
+const SIDES = ["a", "b"] as const;
+const otherSide = (side: "a" | "b") => (side === "a" ? "b" : "a");
+
+/** 片方の端だけが同じ 2 本の、変わった側の端(前・今)。同じ端が無ければ undefined */
+function changedEnd(old: Link, now: Link): [string, string] | undefined {
+  for (const so of SIDES) {
+    for (const sn of SIDES) {
+      if (old[so] && now[sn] && endKey(old, so) === endKey(now, sn)) {
+        return [endText(old, otherSide(so)), endText(now, otherSide(sn))];
+      }
+    }
+  }
+  return undefined;
+}
+
+function pushTo<K, V>(map: Map<K, V[]>, key: K, value: V): void {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+}
+
 /** 1 つの版の中で、ちょうど 1 本だけが使うリンクID */
 function uniqueLinkIds(links: readonly Link[]): Set<string> {
   const counts = new Map<string, number>();
@@ -354,7 +384,7 @@ function uniqueLinkIds(links: readonly Link[]): Set<string> {
   return new Set([...counts].filter(([, n]) => n === 1).map(([id]) => id));
 }
 
-function diffLinks(before: Topology, after: Topology): LinkDiff[] {
+function diffLinks(before: Topology, after: Topology, catalog?: ModelCatalog): LinkDiff[] {
   // 1. 両端の組で対応させる。同じ両端のリンクが何本かあれば、同じリンクID どうしを先に対応させ、
   //    残りは先頭から順に(今の版で使っているリンクID のリンクは、なるべく後に回す)
   const queues = new Map<string, number[]>();
@@ -364,7 +394,7 @@ function diffLinks(before: Topology, after: Topology): LinkDiff[] {
     if (queue) queue.push(i);
     else queues.set(key, [i]);
   });
-  const matched = new Map<number, { before: number; by: "endpoints" | "link-id" }>();
+  const matched = new Map<number, { before: number; by: LinkMatch }>();
   const usedBefore = new Set<number>();
   const take = (i: number, queue: number[], at: number) => {
     const [old] = queue.splice(at, 1);
@@ -407,6 +437,39 @@ function diffLinks(before: Topology, after: Topology): LinkDiff[] {
     usedBefore.add(old);
   });
 
+  // 3. 残りを、片方の端だけが同じリンクで対応させる(ケーブルの片側の挿し替え)。前と今で 1 対 1 に
+  //    決まるときだけ。何本でもつなげるポート(AP の無線のポート・ブリッジ)の側が同じものは対応させない
+  //    (端末が入れ替わったのであって、挿し替えではないため)
+  const fixedEnds = (t: Topology, link: Link): string[] =>
+    SIDES.flatMap((side) => {
+      const ep = link[side];
+      if (!ep || isBridgeEndpoint(t, ep)) return [];
+      if (catalog && allowsManyLinks(portTypeOf(t, ep, catalog))) return [];
+      return [endKey(link, side)];
+    });
+  const leftBeforeByEnd = new Map<string, number[]>();
+  before.links.forEach((link, j) => {
+    if (usedBefore.has(j)) return;
+    for (const end of fixedEnds(before, link)) pushTo(leftBeforeByEnd, end, j);
+  });
+  const candidatesOfAfter = new Map<number, Set<number>>();
+  const candidatesOfBefore = new Map<number, Set<number>>();
+  after.links.forEach((link, i) => {
+    if (matched.has(i)) return;
+    for (const end of fixedEnds(after, link)) {
+      for (const j of leftBeforeByEnd.get(end) ?? []) {
+        candidatesOfAfter.set(i, (candidatesOfAfter.get(i) ?? new Set()).add(j));
+        candidatesOfBefore.set(j, (candidatesOfBefore.get(j) ?? new Set()).add(i));
+      }
+    }
+  });
+  for (const [i, js] of candidatesOfAfter) {
+    const [j] = js;
+    if (js.size !== 1 || j === undefined || candidatesOfBefore.get(j)?.size !== 1) continue;
+    matched.set(i, { before: j, by: "one-end" });
+    usedBefore.add(j);
+  }
+
   const diffs: LinkDiff[] = [];
   after.links.forEach((link, i) => {
     const m = matched.get(i);
@@ -422,6 +485,10 @@ function diffLinks(before: Topology, after: Topology): LinkDiff[] {
     const ends = [endsOf(old), endsOf(link)];
     if (JSON.stringify(ends[0]) !== JSON.stringify(ends[1]) && m.by === "link-id") {
       fields.unshift(change("ends", "logical", ends[0], ends[1]));
+    }
+    if (m.by === "one-end") {
+      const end = changedEnd(old, link);
+      if (end) fields.unshift(change("end", "logical", end[0], end[1]));
     }
     if (fields.length > 0) {
       diffs.push({ kind: "changed", before: m.before, after: i, matchedBy: m.by, fields });
@@ -525,12 +592,16 @@ function diffOtherSections(before: Topology, after: Topology): OtherSection[] {
 
 /**
  * 前の版(before)と今の版(after)の差分。増えた・変わったものは今の版の順、そのあとに消えたものを
- * 前の版の順で並べる
+ * 前の版の順で並べる。catalog は、つなぎ替えを見分けるときに、何本でもつなげるポート(無線)を知るため
  */
-export function diffTopologies(before: Topology, after: Topology): TopologyDiff {
+export function diffTopologies(
+  before: Topology,
+  after: Topology,
+  catalog?: ModelCatalog,
+): TopologyDiff {
   return {
     devices: diffDevices(before, after),
-    links: diffLinks(before, after),
+    links: diffLinks(before, after, catalog),
     otherSections: diffOtherSections(before, after),
   };
 }
@@ -550,7 +621,7 @@ export function diffFromText(
   if (!parsed.ok) return { ok: false, issues: parsed.issues };
   return {
     ok: true,
-    diff: diffTopologies(parsed.topology, after),
+    diff: diffTopologies(parsed.topology, after, options.catalog),
     before: parsed.topology,
     issues: parsed.issues,
   };

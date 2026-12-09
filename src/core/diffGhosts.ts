@@ -7,7 +7,7 @@ import { allBridges, bridgeKey, endpointNodeId, findBridge, resolveBridgeKey } f
 import type { TopologyDiff } from "./diff";
 import { resolveGuest } from "./hosts";
 import { resolveLabel } from "./topology";
-import type { ModelCatalog, Position, Topology } from "./types";
+import type { Link, ModelCatalog, Position, Topology } from "./types";
 
 /** 消えた機器・ブリッジの箱 */
 export interface GhostNode {
@@ -26,7 +26,7 @@ export interface GhostEnd {
   ghost: boolean;
 }
 
-/** 消えた線 */
+/** 消えた線と、端が変わった線の前の線 */
 export interface GhostLink {
   /** 変更の一覧の行と同じキー(link:前の版の番号) */
   key: string;
@@ -102,15 +102,27 @@ export function diffGhosts(
     return box === undefined ? undefined : { node: box, ghost: false };
   };
 
+  /** 今の図のリンクの 2 台の組 */
+  const pairOf = (link: Link | undefined) =>
+    link?.a && link.b
+      ? bendKey(endpointNodeId(after, link.a), endpointNodeId(after, link.b))
+      : undefined;
+
   const links: GhostLink[] = [];
   for (const l of diff.links) {
-    if (l.kind !== "removed" || l.before === undefined) continue;
+    if (l.before === undefined) continue;
+    // 端が変わった線(つなぎ替え・リンクID で対応させた線)は、前の線も描く
+    const rewired =
+      l.kind === "changed" && l.fields.some((f) => f.field === "end" || f.field === "ends");
+    if (l.kind !== "removed" && !rewired) continue;
     const link = before.links[l.before];
     if (!link?.a || !link.b) continue;
     const a = endOf(endpointNodeId(before, link.a));
     const b = endOf(endpointNodeId(before, link.b));
     if (!a || !b || a.node === b.node) continue;
     const pair = bendKey(a.node, b.node) ?? "";
+    // 今も同じ 2 台の間なら描かない(端の IF が変わっただけで、線は同じ所にある)
+    if (rewired && l.after !== undefined && pairOf(after.links[l.after]) === pair) continue;
     links.push({
       key: ghostLinkKey(l.before),
       a,

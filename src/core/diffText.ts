@@ -81,7 +81,15 @@ function endsText(value: DiffValue | undefined, ifName: IfNameFormat): string {
     .join(" ↔ ");
 }
 
-/** 変わった項目の 1 行(「model: c1111 → c8200」「Gi0/2 の vlan: 10 → 20」「両端: a ↔ b → c ↔ d」) */
+/** 1 つの端(「sw1:Gi0/1」)の書き方。IF 名(最初の : の後ろ)を、IF 名の書き方に合わせる */
+function endText(value: DiffValue | undefined, ifName: IfNameFormat): string {
+  return typeof value === "string" ? endsText([value], ifName) : diffValueText(value);
+}
+
+/**
+ * 変わった項目の 1 行(「model: c1111 → c8200」「Gi0/2 の vlan: 10 → 20」「両端: a ↔ b → c ↔ d」
+ * 「つなぎ替え: srv1:eth0 → srv2:eth0」)
+ */
 export function fieldChangeText(
   change: FieldChange,
   options: { prefix?: string; ifName?: IfNameFormat } = {},
@@ -90,6 +98,9 @@ export function fieldChangeText(
   const head = options.prefix ? `${options.prefix} の ` : "";
   if (change.field === "ends") {
     return `${head}両端: ${endsText(change.before, ifName)} → ${endsText(change.after, ifName)}`;
+  }
+  if (change.field === "end") {
+    return `${head}つなぎ替え: ${endText(change.before, ifName)} → ${endText(change.after, ifName)}`;
   }
   let before = diffValueText(change.before);
   let after = diffValueText(change.after);

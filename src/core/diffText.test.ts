@@ -64,6 +64,17 @@ describe("差分の文言(SPEC 7.8)", () => {
     expect(fieldChangeText(ends, { ifName: expandIfName })).toBe(
       "両端: rt1:GigabitEthernet0/0 ↔ sw1:GigabitEthernet0/1 → rt1:GigabitEthernet0/0 ↔ sw1:GigabitEthernet0/2",
     );
+    // つなぎ替え(片方の端だけが変わった)は、変わった側の端
+    const end = {
+      field: "end",
+      aspect: "logical" as const,
+      before: "srv1:eth0",
+      after: "sw1:Gi0/7",
+    };
+    expect(fieldChangeText(end)).toBe("つなぎ替え: srv1:eth0 → sw1:Gi0/7");
+    expect(fieldChangeText(end, { ifName: expandIfName })).toBe(
+      "つなぎ替え: srv1:eth0 → sw1:GigabitEthernet0/7",
+    );
     expect(fieldChangeText({ field: "vlan", aspect: "other", before: 10, after: "10" })).toBe(
       'vlan: 10 → "10"',
     );

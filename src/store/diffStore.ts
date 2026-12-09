@@ -9,6 +9,7 @@ import {
   type DiffMarks,
   diffTopologies,
   type Issue,
+  type ModelCatalog,
   type Position,
   type Topology,
   type TopologyDiff,
@@ -56,9 +57,9 @@ export interface DiffState {
   ): void;
   /**
    * 今の図(比べられる図が無ければ undefined)との差分を計算し直す。比べる相手が読めていなければ何もしない。
-   * 前と同じ図なら何もしない
+   * 前と同じ図なら何もしない。catalog は、つなぎ替えを見分けるため(何本でもつなげるポートを知る)
    */
-  recompute(current: Topology | undefined): void;
+  recompute(current: Topology | undefined, catalog?: ModelCatalog): void;
   /** ゴーストの位置を足す(before が今の比べる相手のときだけ) */
   addGhostPositions(before: Topology, positions: ReadonlyMap<string, Position>): void;
 }
@@ -126,7 +127,7 @@ export function createDiffStore() {
       set({ ghostPositions: new Map([...ghostPositions, ...positions]) });
     },
 
-    recompute(current) {
+    recompute(current, catalog) {
       const { baseline, forTopology, diff } = get();
       if (baseline.status !== "ready") return;
       if (current === undefined) {
@@ -134,7 +135,7 @@ export function createDiffStore() {
         return;
       }
       if (current === forTopology) return;
-      const next = diffTopologies(baseline.before, current);
+      const next = diffTopologies(baseline.before, current, catalog);
       set({
         diff: next,
         counts: diffCounts(next),

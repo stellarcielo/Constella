@@ -177,7 +177,9 @@ export function createGitDiffCommands({
       setFromText(baseline.path, baseline.base, baseline.text);
     }
     // 4. 図が変わった(3. で計算済みなら、同じ図なので何もしない)
-    if (s.topology !== p.topology) diff.getState().recompute(comparable(store.getState()));
+    if (s.topology !== p.topology) {
+      diff.getState().recompute(comparable(store.getState()), store.getState().catalog);
+    }
   });
 
   return {

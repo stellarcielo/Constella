@@ -261,13 +261,22 @@ devices:
         ],
       },
     ]);
-    // リンクID が重複していれば、ID では対応させない
+    // リンクID が重複していれば、ID では対応させない(片方の端が同じなので、つなぎ替えにする)
     const duplicated = moved.replace(
       "  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }",
       "  - { id: C002, a: rt1:Gi0/0, b: sw1:Gi0/1 }",
     );
-    const kinds = diffYaml(before, duplicated).links.map((d) => d.kind);
-    expect(kinds).toEqual(["changed", "added", "removed"]);
+    const links = diffYaml(before, duplicated).links;
+    expect(links.map((d) => `${d.kind}:${d.matchedBy}`)).toEqual([
+      "changed:endpoints",
+      "changed:one-end",
+    ]);
+    expect(links[1].fields[0]).toEqual({
+      field: "end",
+      aspect: "logical",
+      before: "sw1:Gi0/2",
+      after: "sw1:Gi0/5",
+    });
   });
 
   it("端が不正なリンクは書いてある値で対応させ、変わっていなければ差分にしない。未知のモデルでも比べられる", () => {
@@ -296,7 +305,113 @@ links:
         ],
       },
     ]);
-    expect(diff.links.map((d) => d.kind)).toEqual(["added", "removed"]);
+    // 正しい端(rt1:Gi0/0)が同じなので、つなぎ替えにする(不正な端は書いてある値)
+    expect(diff.links).toEqual([
+      {
+        kind: "changed",
+        before: 0,
+        after: 0,
+        matchedBy: "one-end",
+        fields: [{ field: "end", aspect: "logical", before: "bogus", after: "bogus2" }],
+      },
+    ]);
+  });
+
+  it("片方の端だけが変わったリンクは、つなぎ替えとして 1 本の「変わった」にする。ほかの項目の変更も一緒に返す", () => {
+    const withSrv2 = base.replace(
+      "  srv1: { model: generic-server-2 }\n",
+      "  srv1: { model: generic-server-2 }\n  srv2: { model: generic-server-2 }\n",
+    );
+    // 機器を替えた(sw1:Gi0/2 の先を srv1 から srv2 へ)
+    const swapped = withSrv2.replace(
+      "a: sw1:Gi0/2, b: srv1:eth0, label: mgmt",
+      "a: srv2:eth1, b: sw1:Gi0/2, label: mgmt, media: fiber",
+    );
+    const diff = diffYaml(withSrv2, swapped);
+    expect(diff.links).toEqual([
+      {
+        kind: "changed",
+        before: 1,
+        after: 1,
+        matchedBy: "one-end",
+        fields: [
+          { field: "end", aspect: "logical", before: "srv1:eth0", after: "srv2:eth1" },
+          { field: "media", aspect: "logical", after: "fiber" },
+        ],
+      },
+    ]);
+    expect(diffCounts(diff)).toEqual({ added: 0, removed: 0, changed: 1 });
+    // 同じ機器の別のポートへ(IF 名の書き方は問わない)
+    const port = base.replace(
+      "a: sw1:Gi0/2, b: srv1:eth0",
+      "a: sw1:GigabitEthernet0/7, b: srv1:ETH0",
+    );
+    expect(diffYaml(base, port).links[0]).toMatchObject({
+      matchedBy: "one-end",
+      // 読むときにモデルの IF 名にそろうので、今の書き方は Gi0/7
+      fields: [{ field: "end", before: "sw1:Gi0/2", after: "sw1:Gi0/7" }],
+    });
+  });
+
+  it("つなぎ替えは 1 対 1 に決まるときだけ。両端の組・リンクID の対応が先", () => {
+    const three = base.replace(
+      "  srv1: { model: generic-server-2 }\n",
+      "  srv1: { model: generic-server-2 }\n  srv2: { model: generic-server-2 }\n  srv3: { model: generic-server-2 }\n",
+    );
+    // 消えた 1 本(sw1:Gi0/2 ↔ srv1:eth0)の両端に、それぞれ増えた線がある → 決まらない
+    const split = three.replace(
+      "  - { a: sw1:Gi0/2, b: srv1:eth0, label: mgmt }\n",
+      "  - { a: sw1:Gi0/2, b: srv2:eth0 }\n  - { a: srv1:eth0, b: srv3:eth0 }\n",
+    );
+    expect(diffYaml(three, split).links.map((d) => d.kind)).toEqual(["added", "added", "removed"]);
+    // 増えた 1 本の端を、消えた 2 本が共有する → 決まらない
+    const merged = three.replace(
+      "  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }\n",
+      "  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }\n  - { a: srv2:eth0, b: srv3:eth0 }\n",
+    );
+    const joined = merged
+      .replace("  - { a: srv2:eth0, b: srv3:eth0 }\n", "")
+      .replace("a: sw1:Gi0/2, b: srv1:eth0, label: mgmt", "a: srv2:eth0, b: srv1:eth0");
+    // srv2:eth0 ↔ srv1:eth0 は、消えた sw1:Gi0/2 ↔ srv1:eth0 とも srv2:eth0 ↔ srv3:eth0 とも端を共有する
+    expect(diffYaml(merged, joined).links.map((d) => d.kind)).toEqual([
+      "added",
+      "removed",
+      "removed",
+    ]);
+  });
+
+  it("何本でもつなげるポート(AP の無線のポート・ブリッジ)の側が同じものは、つなぎ替えにしない", () => {
+    const ap = `constella: 1
+devices:
+  ap1: { model: generic-ap }
+  srv1: { model: generic-server-2 }
+  srv2: { model: generic-server-2 }
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      vmbr0: { type: bridge }
+      vmbr1: { type: bridge }
+  vm1: { model: generic-vm, host: pve1 }
+  vm2: { model: generic-vm, host: pve1 }
+links:
+  - { a: ap1:wlan0, b: srv1:eth0 }
+  - { a: vm1:net0, b: pve1:vmbr0 }
+`;
+    const withCatalog = (before: string, after: string) =>
+      diffTopologies(load(before), load(after), testCatalog).links.map((d) => d.kind);
+    // AP の wlan0 の先が srv1 から srv2 へ: 端末が入れ替わった
+    const wireless = ap.replace("b: srv1:eth0", "b: srv2:eth0");
+    expect(withCatalog(ap, wireless)).toEqual(["added", "removed"]);
+    // ブリッジの先が vm1 から vm2 へ: ゲストが入れ替わった
+    const guest = ap.replace("a: vm1:net0, b: pve1:vmbr0", "a: vm2:net0, b: pve1:vmbr0");
+    expect(withCatalog(ap, guest)).toEqual(["added", "removed"]);
+    // vm1 の net0 を、別のブリッジへ: vm1:net0 が同じなので、つなぎ替え
+    const bridge = ap.replace("b: pve1:vmbr0", "b: pve1:vmbr1");
+    expect(diffTopologies(load(ap), load(bridge), testCatalog).links[0]).toMatchObject({
+      kind: "changed",
+      matchedBy: "one-end",
+      fields: [{ field: "end", before: "pve1:vmbr0", after: "pve1:vmbr1" }],
+    });
   });
 
   it("読めない値も、同じ項目として比べる。知らない項目は「そのほか」", () => {
