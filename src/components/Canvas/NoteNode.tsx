@@ -5,7 +5,14 @@
 
 import type { Node, NodeProps } from "@xyflow/react";
 import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
-import { NOTE_FONT_SIZES, type NoteSize } from "../../core";
+import {
+  changeDetailLines,
+  DIFF_SYMBOLS,
+  DIFF_TOOLTIP_HEADER,
+  type GroupDiffMark,
+  NOTE_FONT_SIZES,
+  type NoteSize,
+} from "../../core";
 import { topologyStore, uiStore, useUi } from "../../store";
 
 export type NoteNodeData = {
@@ -13,6 +20,8 @@ export type NoteNodeData = {
   uid: string;
   text: string;
   size: NoteSize;
+  /** Git の差分表示の印(SPEC 7.8) */
+  diff?: GroupDiffMark;
 };
 
 export type NoteNodeType = Node<NoteNodeData, "note">;
@@ -29,19 +38,42 @@ export function NoteNode({ data, selected }: NodeProps<NoteNodeType>) {
   if (editing) {
     return <NoteEditor uid={data.uid} text={data.text} fresh={editing.fresh} fontSize={fontSize} />;
   }
-  const classes = ["note-node", selected && "selected", data.text === "" && "empty"];
+  const classes = [
+    "note-node",
+    selected && "selected",
+    data.text === "" && "empty",
+    data.diff && `diff-${data.diff.kind}`,
+  ];
+  const title = [selecting ? "ダブルクリックで書き換え" : undefined, ...noteDiffLines(data.diff)]
+    .filter((line): line is string => line !== undefined)
+    .join("\n");
   return (
     <div
       className={classes.filter(Boolean).join(" ")}
       style={{ fontSize }}
-      title={selecting ? "ダブルクリックで書き換え" : undefined}
+      title={title || undefined}
       onDoubleClick={() => {
         if (selecting) uiStore.getState().setEditingNote({ uid: data.uid, fresh: false });
       }}
     >
       {data.text === "" ? "(空のテキスト)" : data.text}
+      {data.diff && (
+        <span
+          className={`node-diff-badge${data.diff.kind === "changed" ? " changed" : ""}`}
+          aria-hidden="true"
+        >
+          {DIFF_SYMBOLS[data.diff.kind]}
+        </span>
+      )}
     </div>
   );
+}
+
+/** テキストのツールチップに足す行(印が無ければ空) */
+function noteDiffLines(mark: GroupDiffMark | undefined): string[] {
+  if (!mark) return [];
+  if (mark.kind === "added") return [`${DIFF_TOOLTIP_HEADER} 増えたテキスト`];
+  return [DIFF_TOOLTIP_HEADER, ...changeDetailLines(mark.fields)];
 }
 
 /** 文字に合わせて、欄の幅と高さを広げる */

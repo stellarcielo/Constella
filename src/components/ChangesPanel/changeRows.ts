@@ -1,6 +1,6 @@
 // 変更の一覧(Git の差分表示。SPEC 7.8)の行。差分の結果から、並び順・名前・要約・非表示・クリックで選ぶものを作る。
 // 画面に頼らない関数にして、単体テストで確かめる。
-// 並びは、増えた → 変わった → 消えた の順に、それぞれ機器、リンク、グループ、図の情報、ゾーン、VNet の順
+// 並びは、増えた → 変わった → 消えた の順に、それぞれ機器、リンク、グループ、図の情報、ゾーン、VNet、テキストの順
 // (各組の中は、差分の結果の順)。
 
 import {
@@ -10,6 +10,7 @@ import {
   type DiffKind,
   ghostGroupKey,
   ghostLinkKey,
+  ghostNoteKey,
   type GroupKind,
   groupKindFilter,
   groupName,
@@ -17,6 +18,7 @@ import {
   isBridgeEndpoint,
   type Link,
   type ModelCatalog,
+  noteLines,
   resolveGuest,
   type Topology,
   type TopologyDiff,
@@ -43,7 +45,7 @@ export interface ChangeRow {
   ghost?: string;
 }
 
-export type ChangeWhat = "device" | "link" | "group" | "meta" | "zone" | "vnet";
+export type ChangeWhat = "device" | "link" | "group" | "meta" | "zone" | "vnet" | "note";
 
 /** 行の種類の名前 */
 export const CHANGE_WHAT_LABELS: Record<ChangeWhat, string> = {
@@ -53,7 +55,15 @@ export const CHANGE_WHAT_LABELS: Record<ChangeWhat, string> = {
   meta: "図の情報",
   zone: "ゾーン",
   vnet: "VNet",
+  note: "テキスト",
 };
+
+/** テキストの行の名前(最初の行。長ければ切る) */
+function noteName(text: string): string {
+  const first = noteLines(text)[0] ?? "";
+  if (first === "") return "(空のテキスト)";
+  return first.length > 24 ? `${first.slice(0, 23)}…` : first;
+}
 
 export interface ChangeRowOptions {
   catalog: ModelCatalog;
@@ -187,6 +197,25 @@ export function changeRows(
             ? undefined
             : { kind: "sdn", section: d.what === "vnet" ? "vnets" : "zones", id: d.id },
         ghost: kind === "removed" && d.what === "vnet" ? boxes[0]?.key : undefined,
+      });
+    }
+    for (const n of diff.notes) {
+      if (n.kind !== kind) continue;
+      const t = kind === "removed" ? before : after;
+      const index = kind === "removed" ? n.before : n.after;
+      const note = index === undefined ? undefined : t.notes[index];
+      if (!note || index === undefined) continue;
+      const details = kind === "changed" ? changeDetailLines(n.fields) : [];
+      rows.push({
+        key: `note:${kind}:${index}`,
+        kind,
+        what: "note",
+        name: noteName(note.text),
+        summary: changeSummary(details),
+        details,
+        hidden: false,
+        target: kind === "removed" ? undefined : { kind: "note", index },
+        ghost: kind === "removed" ? ghostNoteKey(index) : undefined,
       });
     }
   }

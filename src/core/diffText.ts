@@ -20,7 +20,6 @@ export const DIFF_SYMBOLS = {
 /** 一覧に出すもののほかに、変わったかどうかだけを調べる節の名前 */
 export const OTHER_SECTION_LABELS = {
   sdn: "SDN",
-  notes: "テキスト",
   layout: "位置",
   extra: "そのほかの項目",
 } as const satisfies Record<OtherSection, string>;
@@ -51,7 +50,8 @@ export function diffValueText(value: DiffValue | undefined): string {
   if (value === undefined) return "(なし)";
   if (value === null) text = "null";
   else if (value === "") text = '""';
-  else if (typeof value === "string") text = value;
+  // 改行は「↵」にして 1 行にする(テキストの文字など)
+  else if (typeof value === "string") text = value.replace(/\r?\n/g, "↵");
   else if (typeof value === "number" || typeof value === "boolean") text = String(value);
   else if (Array.isArray(value)) {
     text =
@@ -66,6 +66,16 @@ export function diffValueText(value: DiffValue | undefined): string {
 
 /** IF 名の書き方(「長い名前」の設定に合わせる) */
 type IfNameFormat = (name: string) => string;
+
+/** 位置の書き方(「(x, y)」。書いていなければ「自動」) */
+function positionText(value: DiffValue | undefined): string {
+  if (value === undefined) return "自動";
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    const { x, y } = value;
+    if (x !== undefined && y !== undefined) return `(${diffValueText(x)}, ${diffValueText(y)})`;
+  }
+  return diffValueText(value);
+}
 
 /** 両端(「a ↔ b」)の書き方。それぞれの端の IF 名(最初の : の後ろ)を、IF 名の書き方に合わせる */
 function endsText(value: DiffValue | undefined, ifName: IfNameFormat): string {
@@ -99,6 +109,9 @@ export function fieldChangeText(
   }
   if (change.field === "end") {
     return `${head}つなぎ替え: ${endText(change.before, ifName)} → ${endText(change.after, ifName)}`;
+  }
+  if (change.field === "position") {
+    return `${head}位置: ${positionText(change.before)} → ${positionText(change.after)}`;
   }
   // グループのメンバーは、増えた・消えたメンバーだけを出す(「members: ＋srv3 −srv1」)
   const list = !options.prefix && change.field === "members" && membersDelta(change);

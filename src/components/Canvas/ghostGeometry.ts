@@ -9,6 +9,9 @@ import {
   ghostPosition,
   type Group,
   groupFrames,
+  noteBoxSize,
+  noteFontSize,
+  noteLines,
   type PlacedGhostNode,
   placeGhosts,
   type Position,
@@ -41,6 +44,17 @@ export interface SceneGroup {
   key: string;
   title: string;
   kind: Group["kind"];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** 消えたテキスト(前の版の位置と、大きさの見積もり) */
+export interface SceneNote {
+  key: string;
+  lines: string[];
+  fontSize: number;
   x: number;
   y: number;
   width: number;
@@ -103,13 +117,23 @@ export function ghostScene(input: {
       : [a.center, b.center];
     return [{ ...link, from, to, hidden: a.hidden || b.hidden }];
   });
-  return { nodes, links, groups: ghostFrames(input) };
+  const notes = ghosts.notes.flatMap((ghost): SceneNote[] => {
+    const note = before.notes[ghost.index];
+    if (!note) return [];
+    const lines = noteLines(note.text);
+    const { width, height } = noteBoxSize(note);
+    return [
+      { key: ghost.key, lines, fontSize: noteFontSize(note), x: note.x, y: note.y, width, height },
+    ];
+  });
+  return { nodes, links, groups: ghostFrames(input), notes };
 }
 
 export interface Scene {
   nodes: SceneNode[];
   links: SceneLink[];
   groups: SceneGroup[];
+  notes: SceneNote[];
 }
 
 /** 消えたグループの枠 */
@@ -133,12 +157,12 @@ function ghostFrames(input: Parameters<typeof ghostScene>[0]): SceneGroup[] {
   });
 }
 
-/** ゴーストの、表示を合わせる点(機器・箱は中心、線は真ん中、グループの枠は真ん中)。見つからなければ undefined */
+/** ゴーストの、表示を合わせる点(機器・箱は中心、線は真ん中、グループの枠・テキストは真ん中)。見つからなければ undefined */
 export function ghostFocusPoint(scene: Scene, key: string): Position | undefined {
   const node = scene.nodes.find((n) => n.id === key);
   if (node) return node.center;
-  const group = scene.groups.find((g) => g.key === key);
-  if (group) return { x: group.x + group.width / 2, y: group.y + group.height / 2 };
+  const box = scene.groups.find((g) => g.key === key) ?? scene.notes.find((n) => n.key === key);
+  if (box) return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   const link = scene.links.find((l) => l.key === key);
   return link && { x: (link.from.x + link.to.x) / 2, y: (link.from.y + link.to.y) / 2 };
 }

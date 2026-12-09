@@ -727,7 +727,12 @@ function buildNodes(
     id: noteNodeId(note.uid),
     type: "note",
     position: { x: note.x, y: note.y },
-    data: { uid: note.uid, text: note.text, size: note.size ?? "medium" },
+    data: {
+      uid: note.uid,
+      text: note.text,
+      size: note.size ?? "medium",
+      diff: marks?.notes.get(note.uid),
+    },
   }));
   return [...notes, ...devices, ...bridges];
 }

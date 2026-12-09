@@ -201,6 +201,7 @@
  * NOTE_LINE_HEIGHT・NOTE_PADDING と合わせる(SVG の書き出しと同じ大きさにする)
  */
 .note-node {
+  position: relative;
   padding: 3px 6px;
   border-radius: 3px;
   background: var(--label-bg);
@@ -212,6 +213,28 @@
 .note-node.selected {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* Git の差分表示の印(SPEC 7.8)。選んだときの枠(outline)と重ならないよう、外側に別の枠を描く */
+.note-node.diff-added::after,
+.note-node.diff-changed::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border: 2px solid var(--diff-added);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+.note-node.diff-changed::after {
+  border-color: var(--diff-changed);
+  border-style: dashed;
+}
+
+.note-node .node-diff-badge {
+  top: -12px;
+  left: -14px;
+  z-index: 1;
 }
 
 .note-node.empty {
@@ -769,6 +792,11 @@
   stroke-width: 1.5;
   stroke-dasharray: 5 4;
   opacity: 0.85;
+}
+
+.diff-ghost-note-text {
+  text-anchor: start;
+  white-space: pre;
 }
 
 .diff-ghost-frame-label {

@@ -49,16 +49,27 @@ export interface GhostGroup {
   title: string;
 }
 
+/** 消えたテキスト(前の版の位置に描く) */
+export interface GhostNote {
+  /** 変更の一覧の行と同じキー(note#前の版の番号) */
+  key: string;
+  /** 前の版の notes の番号 */
+  index: number;
+}
+
 export interface DiffGhosts {
   nodes: GhostNode[];
   links: GhostLink[];
   groups: GhostGroup[];
+  notes: GhostNote[];
 }
 
 /** ゴーストの変更の一覧のキー */
 export const ghostLinkKey = (beforeIndex: number) => `link:${beforeIndex}`;
 /** 消えたグループのキー(機器 ID・箱の ID・線のキーと重ならない) */
 export const ghostGroupKey = (beforeIndex: number) => `group#${beforeIndex}`;
+/** 消えたテキストのキー */
+export const ghostNoteKey = (beforeIndex: number) => `note#${beforeIndex}`;
 
 /** グループの名前(ID もラベルも無ければ「(ID なし)」) */
 export function groupName(group: { id: string; label?: string; kind?: Group["kind"] }): string {
@@ -174,7 +185,12 @@ export function diffGhosts(
       ? [{ key: ghostGroupKey(g.before), index: g.before, title: groupName(group) }]
       : [];
   });
-  return { nodes: [...nodes.values()], links, groups };
+  const notes = diff.notes.flatMap((n): GhostNote[] =>
+    n.kind === "removed" && n.before !== undefined
+      ? [{ key: ghostNoteKey(n.before), index: n.before }]
+      : [],
+  );
+  return { nodes: [...nodes.values()], links, groups, notes };
 }
 
 /** ゴーストを描く位置(前の版の座標。無ければ、自動で並べた位置) */

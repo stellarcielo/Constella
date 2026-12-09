@@ -39,6 +39,7 @@ const ghosts: DiffGhosts = {
     },
   ],
   groups: [],
+  notes: [],
 };
 const live = new Map([
   ["sw1", { position: { x: -48, y: -26 }, center: { x: 0, y: 0 }, hidden: false }],
@@ -113,6 +114,7 @@ layout:
         { key: "group#0", index: 0, title: "ラック: r1" },
         { key: "group#1", index: 1, title: "サイト: s1" },
       ],
+      notes: [],
     };
     const scene = ghostScene({
       ghosts: withGroups,
@@ -149,5 +151,31 @@ layout:
       groupVisible: (g) => g.kind === "rack",
     });
     expect(racksOnly.groups.map((g) => g.key)).toEqual(["group#0"]);
+  });
+
+  it("消えたテキスト: 前の版の位置と、大きさの見積もり(背景の余白を含む)。表示を合わせる点は真ん中", () => {
+    const result = parseTopology(
+      'constella: 1\nnotes:\n  - { text: "ab\\ncd", x: 10, y: 20, size: large }\n',
+      {
+        catalog: testCatalog,
+      },
+    );
+    if (!result.ok) throw new Error("parse");
+    const scene = ghostScene({
+      ghosts: { nodes: [], links: [], groups: [], notes: [{ key: "note#0", index: 0 }] },
+      before: result.topology,
+      placed: new Map(),
+      live: () => undefined,
+      added: [],
+      showGuests: true,
+    });
+    const [note] = scene.notes;
+    expect(note).toMatchObject({ key: "note#0", lines: ["ab", "cd"], fontSize: 20, x: 10, y: 20 });
+    expect(note.width).toBeGreaterThan(20);
+    expect(note.height).toBeGreaterThan(40);
+    expect(ghostFocusPoint(scene, "note#0")).toEqual({
+      x: 10 + note.width / 2,
+      y: 20 + note.height / 2,
+    });
   });
 });

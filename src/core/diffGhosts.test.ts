@@ -51,7 +51,7 @@ layout:
 describe("消えたもの(ゴースト。SPEC 7.8)", () => {
   it("同じ図にはゴーストが無い", () => {
     const { ghosts } = ghostsOf(base, base);
-    expect(ghosts).toEqual({ nodes: [], links: [], groups: [] });
+    expect(ghosts).toEqual({ nodes: [], links: [], groups: [], notes: [] });
   });
 
   it("消えた機器と、そこにつながっていた線。今もある端は今のノード、消えた端はゴースト", () => {
@@ -250,5 +250,11 @@ sdn:
     // VNet を消した(線の端は、ホストの IF になる)
     const noVnet = sdn.replace("    vnet10: { zone: z1 }\n", "    other: { zone: z1 }\n");
     expect(ghostsOf(sdn, noVnet).ghosts.nodes.map((n) => n.id)).toEqual(["pve1:vnet10"]);
+  });
+
+  it("消えたテキスト: キーは note#前の版の番号", () => {
+    const before = `${base}notes:\n  - { text: a, x: 0, y: 0 }\n  - { text: gone, x: 9, y: 9 }\n`;
+    const after = `${base}notes:\n  - { text: a, x: 0, y: 0 }\n`;
+    expect(ghostsOf(before, after).ghosts.notes).toEqual([{ key: "note#1", index: 1 }]);
   });
 });

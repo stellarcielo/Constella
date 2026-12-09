@@ -276,6 +276,17 @@ sdn:
     ]);
   });
 
+  it("テキスト: 増えた・変わったテキストに、今の Note.uid で印を付ける", () => {
+    const { marks, after } = marksOf(
+      `${base}notes:\n  - { text: a, x: 0, y: 0 }\n  - { text: gone, x: 9, y: 9 }\n`,
+      `${base}notes:\n  - { text: a, x: 5, y: 0 }\n  - { text: new, x: 50, y: 50 }\n`,
+    );
+    expect([...marks.notes].map(([uid, m]) => [uid, m.kind])).toEqual([
+      [after.notes[0].uid, "changed"],
+      [after.notes[1].uid, "added"],
+    ]);
+  });
+
   it("空の図と比べると、すべての機器・箱・線が増えた", () => {
     const after = load(base);
     const marks = diffMarks(

@@ -51,6 +51,7 @@ const empty: TopologyDiff = {
   groups: [],
   meta: [],
   sdn: [],
+  notes: [],
   otherSections: [],
 };
 
@@ -457,6 +458,7 @@ layout:
       groups: [],
       meta: [],
       sdn: [],
+      notes: [],
       otherSections: [],
     });
     expect(diffCounts(diff)).toEqual({ added: 0, removed: 0, changed: 1 });
@@ -803,7 +805,7 @@ links:
     });
   });
 
-  it("位置・テキストだけの変更は、一覧に出すものの差分にせず、節の名前を返す", () => {
+  it("位置だけの変更は、一覧に出すものの差分にせず、節の名前を返す", () => {
     const moved = base.replace("rt1: { x: 0, y: 0 }", "rt1: { x: 40, y: 0 }");
     expect(diffYaml(base, moved)).toEqual({ ...empty, otherSections: ["layout"] });
     const more = `${base}  _routing: orthogonal
@@ -813,7 +815,7 @@ notes:
   - { text: memo, x: 10, y: 10 }
 meta: { title: Lab }
 `;
-    expect(diffYaml(base, more).otherSections).toEqual(["notes", "layout"]);
+    expect(diffYaml(base, more).otherSections).toEqual(["layout"]);
     // 表示の範囲(_viewport)は比べない
     const viewport = base.replace("layout:\n", "layout:\n  _viewport: { x: 1, y: 2, zoom: 1.5 }\n");
     expect(diffYaml(base, viewport)).toEqual(empty);
@@ -1018,6 +1020,65 @@ sdn:
     );
     const renamed = labeled.split("pve2").join("pve9");
     expect(diffYaml(labeled, renamed).sdn).toEqual([]);
+  });
+
+  it("テキスト: 同じ文字・同じ位置 → 同じ文字(動かした)→ 同じ位置(書き換えた)の順に対応させる", () => {
+    const before = `${base}notes:
+  - { text: keep, x: 0, y: 0 }
+  - { text: moved, x: 10, y: 10 }
+  - { text: edited, x: 50, y: 50, size: small }
+  - { text: gone, x: 90, y: 90 }
+  - { text: dup, x: 0, y: 100 }
+  - { text: dup, x: 0, y: 120 }
+`;
+    const after = `${base}notes:
+  - { text: dup, x: 0, y: 120 }
+  - { text: moved, x: 40, y: 10 }
+  - { text: keep, x: 0, y: 0 }
+  - { text: edited 2, x: 50, y: 50, size: large }
+  - { text: brand new, x: 300, y: 300 }
+  - { text: dup, x: 0, y: 100 }
+`;
+    expect(diffYaml(before, after).notes).toEqual([
+      {
+        kind: "changed",
+        before: 1,
+        after: 1,
+        fields: [
+          {
+            field: "position",
+            aspect: "style",
+            before: { x: 10, y: 10 },
+            after: { x: 40, y: 10 },
+          },
+        ],
+      },
+      {
+        kind: "changed",
+        before: 2,
+        after: 3,
+        fields: [
+          { field: "text", aspect: "annotation", before: "edited", after: "edited 2" },
+          { field: "size", aspect: "style", before: "small", after: "large" },
+        ],
+      },
+      { kind: "added", after: 4, fields: [] },
+      { kind: "removed", before: 3, fields: [] },
+    ]);
+    // 並べ替えただけなら差分にしない。文字も位置も変えたら、消えた＋増えた
+    const shuffled = `${base}notes:\n  - { text: b, x: 1, y: 1 }\n  - { text: a, x: 0, y: 0 }\n`;
+    expect(
+      diffYaml(
+        `${base}notes:\n  - { text: a, x: 0, y: 0 }\n  - { text: b, x: 1, y: 1 }\n`,
+        shuffled,
+      ),
+    ).toEqual(empty);
+    expect(
+      diffYaml(
+        `${base}notes:\n  - { text: a, x: 0, y: 0 }\n`,
+        `${base}notes:\n  - { text: z, x: 5, y: 5 }\n`,
+      ).notes.map((n) => n.kind),
+    ).toEqual(["added", "removed"]);
   });
 
   it("結果は JSON にして戻しても同じ", () => {

@@ -73,10 +73,8 @@ describe("ステータスバーの差分(SPEC 7.8)", () => {
       "機器・リンク・グループ・図の情報に変更はありません",
       "一覧のほかにも変更があります(位置)",
     ]);
-    const all = diffStatusView(input({ otherSections: ["sdn", "notes", "layout", "extra"] }));
-    expect(all?.title).toContain(
-      "一覧のほかにも変更があります(SDN・テキスト・位置・そのほかの項目)",
-    );
+    const all = diffStatusView(input({ otherSections: ["sdn", "layout", "extra"] }));
+    expect(all?.title).toContain("一覧のほかにも変更があります(SDN・位置・そのほかの項目)");
     // 件数があれば、ほかの変更はツールチップだけ
     const both = diffStatusView(
       input({ counts: { added: 1, removed: 0, changed: 0 }, otherSections: ["layout"] }),

@@ -206,4 +206,21 @@ ${vnets}`;
     ]);
     expect(sdnRows(options({ showGuests: false })).every((r) => r.hidden)).toBe(true);
   });
+
+  it("テキストの行: 名前は最初の行(長ければ切る)。今あるものは選べ、消えたものはゴーストへ", () => {
+    const b = load(
+      `${before}notes:\n  - { text: memo, x: 0, y: 0 }\n  - { text: "old\\nline", x: 9, y: 9 }\n`,
+    );
+    const a = load(
+      `${after}notes:\n  - { text: memo, x: 40, y: 0 }\n  - { text: "a very long note text that goes on and on", x: 90, y: 90 }\n`,
+    );
+    const noteRows = changeRows(diffTopologies(b, a), b, a, options()).filter(
+      (r) => r.what === "note",
+    );
+    expect(noteRows.map((r) => [r.kind, r.name, r.summary, r.target, r.ghost])).toEqual([
+      ["added", "a very long note text t…", "", { kind: "note", index: 1 }, undefined],
+      ["changed", "memo", "位置: (0, 0) → (40, 0)", { kind: "note", index: 0 }, undefined],
+      ["removed", "old", "", undefined, "note#1"],
+    ]);
+  });
 });

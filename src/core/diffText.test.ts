@@ -20,9 +20,7 @@ describe("差分の文言(SPEC 7.8)", () => {
   it("節の名前は OTHER_SECTIONS の順に「・」でつなぎ、知らせは SPEC 7.8 の文にする", () => {
     expect(otherSectionNames(["layout", "sdn"])).toBe("SDN・位置");
     expect(otherChangesMessage(["layout"])).toBe("一覧のほかにも変更があります(位置)");
-    expect(otherChangesMessage(["notes", "layout"])).toBe(
-      "一覧のほかにも変更があります(テキスト・位置)",
-    );
+    expect(otherChangesMessage(["sdn", "layout"])).toBe("一覧のほかにも変更があります(SDN・位置)");
   });
 
   it("記号は全角のプラス・マイナス記号・全角のチルダ", () => {
@@ -188,5 +186,22 @@ describe("差分の文言(SPEC 7.8)", () => {
     expect(fieldChangeText({ field: "members", aspect: "other", before: "x", after: ["a"] })).toBe(
       "members: x → a",
     );
+  });
+
+  it("位置は「位置: (x, y) → (x, y)」(書いていなければ「自動」)。改行は「↵」にして 1 行にする", () => {
+    expect(
+      fieldChangeText({
+        field: "position",
+        aspect: "style",
+        before: { x: 10, y: 10 },
+        after: { x: 40, y: 10 },
+      }),
+    ).toBe("位置: (10, 10) → (40, 10)");
+    expect(fieldChangeText({ field: "position", aspect: "style", after: { x: 1, y: 2 } })).toBe(
+      "位置: 自動 → (1, 2)",
+    );
+    expect(
+      fieldChangeText({ field: "text", aspect: "annotation", before: "a\nb", after: "a" }),
+    ).toBe("text: a↵b → a");
   });
 });

@@ -7,8 +7,8 @@
 // - 機器は ID、IF は IF 名(ifNameKey)、リンクは順番を問わない両端の組で対応させる。残ったリンクは、
 //   前と今に 1 本ずつだけある同じリンクID どうしで対応させる。
 // - グループは ID(ID を変えたものは、種類とメンバーかラベル)で対応させる。
-// - SDN のゾーン・VNet は ID で対応させる。
-// - テキスト・位置などは、変わったかどうかだけを調べる(otherSections)。
+// - SDN のゾーン・VNet は ID で対応させる。テキストは、文字と位置で対応させる。
+// - 位置などは、変わったかどうかだけを調べる(otherSections)。
 // - 結果はそのまま JSON にできる形(Map やメモリ上の uid は入れない)。
 
 import { bridgeKey, isBridgeEndpoint, parseBridgeKey } from "./bridges";
@@ -29,6 +29,7 @@ import type {
   Issue,
   Link,
   Meta,
+  Note,
   ModelCatalog,
   Position,
   SdnVnet,
@@ -116,10 +117,19 @@ export interface SdnDiff {
   fields: FieldChange[];
 }
 
+/** テキストの差分。番号は notes の中の位置(読めた項目だけの並び) */
+export interface NoteDiff {
+  kind: DiffKind;
+  before?: number;
+  after?: number;
+  /** 変わった項目(kind が changed のときだけ)。動かしたときは position(前・今の { x, y }) */
+  fields: FieldChange[];
+}
+
 /**
  * 一覧に出すもののほかに、変わったかどうかだけを調べる節(sdn は、ゾーン・VNet のほかの、sdn の知らない項目)
  */
-export const OTHER_SECTIONS = ["sdn", "notes", "layout", "extra"] as const;
+export const OTHER_SECTIONS = ["sdn", "layout", "extra"] as const;
 export type OtherSection = (typeof OTHER_SECTIONS)[number];
 
 export interface TopologyDiff {
@@ -130,6 +140,8 @@ export interface TopologyDiff {
   meta: FieldChange[];
   /** SDN のゾーン・VNet(ゾーン、VNet の順) */
   sdn: SdnDiff[];
+  /** 図に置くテキスト */
+  notes: NoteDiff[];
   /** 変わった、一覧に出すもののほかの節(OTHER_SECTIONS の順) */
   otherSections: OtherSection[];
 }
@@ -184,6 +196,12 @@ const VNET_FIELDS = {
   tag: { yaml: "tag", aspect: "logical" },
   subnets: { yaml: "subnets", aspect: "logical", compare: "unordered" },
 } as const satisfies Record<Exclude<keyof SdnVnet, "extra">, FieldSpec>;
+
+/** テキストの項目(位置は x と y をまとめて position として比べる) */
+const NOTE_FIELDS = {
+  text: { yaml: "text", aspect: "annotation" },
+  size: { yaml: "size", aspect: "style" },
+} as const satisfies Record<Exclude<keyof Note, "uid" | "x" | "y" | "extra">, FieldSpec>;
 
 const META_FIELDS = {
   title: { yaml: "title", aspect: "annotation" },
@@ -977,6 +995,88 @@ function diffSdn(before: Topology, after: Topology): SdnDiff[] {
 }
 
 // ---------------------------------------------------------------------------
+// テキスト
+// ---------------------------------------------------------------------------
+
+/** テキストの書いた文字(読めない値も) */
+const noteText = (note: Note) => stableJson(writtenValue(note.text, note.extra, "text") ?? null);
+/** テキストの書いた位置(読めない値は、読めない値のまま。x・y は読めないと 0 になるため) */
+function notePosition(note: Note): { x: unknown; y: unknown } {
+  return { x: own(note.extra, "x") ?? note.x, y: own(note.extra, "y") ?? note.y };
+}
+const notePlace = (note: Note) => stableJson(notePosition(note));
+
+/** 対応させた 2 つのテキストの、変わった項目(位置は position にまとめる) */
+function compareNote(old: Note, now: Note): FieldChange[] {
+  const fields = compareFields(old, now, NOTE_FIELDS).filter(
+    (f) => f.field !== "x" && f.field !== "y",
+  );
+  if (notePlace(old) !== notePlace(now)) {
+    fields.push(change("position", "style", notePosition(old), notePosition(now)));
+  }
+  return fields;
+}
+
+/**
+ * テキストの差分(SPEC 7.8)。YAML に ID が無いので、まだ対応していないものどうしで、次の順に対応させる:
+ * 1. 同じ文字・同じ位置 2. 同じ文字(動かした) 3. 同じ位置(書き換えた。互いに 1 つだけのとき)。
+ * 同じものが何度もあれば、出てくる順に。文字も位置も変えたものは、消えたテキストと増えたテキスト。
+ * 並べ替えただけなら差分にしない
+ */
+function diffNotes(before: Topology, after: Topology): NoteDiff[] {
+  const matched = new Map<number, number>();
+  const usedBefore = new Set<number>();
+  const pairInOrder = (key: (note: Note) => string) => {
+    const queues = new Map<string, number[]>();
+    before.notes.forEach((note, i) => {
+      if (!usedBefore.has(i)) pushTo(queues, key(note), i);
+    });
+    after.notes.forEach((note, j) => {
+      if (matched.has(j)) return;
+      const i = queues.get(key(note))?.shift();
+      if (i === undefined) return;
+      matched.set(j, i);
+      usedBefore.add(i);
+    });
+  };
+  pairInOrder((note) => `${noteText(note)}\u0000${notePlace(note)}`);
+  pairInOrder(noteText);
+  // 同じ位置は、互いに 1 つだけのときに対応させる
+  const leftBefore = new Map<string, number[]>();
+  before.notes.forEach((note, i) => {
+    if (!usedBefore.has(i)) pushTo(leftBefore, notePlace(note), i);
+  });
+  const leftAfter = new Map<string, number[]>();
+  after.notes.forEach((note, j) => {
+    if (!matched.has(j)) pushTo(leftAfter, notePlace(note), j);
+  });
+  for (const [place, js] of leftAfter) {
+    const is = leftBefore.get(place);
+    const [i] = is ?? [];
+    const [j] = js;
+    if (js.length !== 1 || is?.length !== 1 || i === undefined || j === undefined) continue;
+    matched.set(j, i);
+    usedBefore.add(i);
+  }
+
+  const diffs: NoteDiff[] = [];
+  after.notes.forEach((now, j) => {
+    const i = matched.get(j);
+    const old = i === undefined ? undefined : before.notes[i];
+    if (i === undefined || !old) {
+      diffs.push({ kind: "added", after: j, fields: [] });
+      return;
+    }
+    const fields = compareNote(old, now);
+    if (fields.length > 0) diffs.push({ kind: "changed", before: i, after: j, fields });
+  });
+  before.notes.forEach((_, i) => {
+    if (!usedBefore.has(i)) diffs.push({ kind: "removed", before: i, fields: [] });
+  });
+  return diffs;
+}
+
+// ---------------------------------------------------------------------------
 // 機器・リンクのほかの節(変わったかどうかだけ)
 // ---------------------------------------------------------------------------
 
@@ -1012,7 +1112,6 @@ function normalizedEntries<V>(map: ReadonlyMap<string, V>, norm: (key: string) =
 const SECTION_SNAPSHOTS: Record<OtherSection, (t: Topology) => unknown> = {
   // ゾーン・VNet は一覧に出すので、ここでは sdn の知らない項目だけ
   sdn: (t) => t.sdn.extra,
-  notes: (t) => t.notes.map(({ text, x, y, size, extra }) => ({ text, x, y, size, extra })),
   layout: (t) => ({
     positions: normalizedEntries(t.layout, layoutKeyNorm),
     labels: normalizedEntries(t.labelLayout, labelKeyNorm),
@@ -1061,6 +1160,7 @@ export function diffTopologies(
     groups: diffGroups(base, after),
     meta: compareFields(base.meta, after.meta, META_FIELDS),
     sdn: diffSdn(base, after),
+    notes: diffNotes(base, after),
     otherSections: diffOtherSections(base, after),
   };
 }
@@ -1086,10 +1186,11 @@ export function diffFromText(
   };
 }
 
-/** 一覧に出すもの(機器・リンク・グループ・図の情報・SDN)の、増えた・消えた・変わったの数 */
+/** 一覧に出すもの(機器・リンク・グループ・図の情報・SDN・テキスト)の、増えた・消えた・変わったの数 */
 export function diffCounts(diff: TopologyDiff): DiffCounts {
   const counts: DiffCounts = { added: 0, removed: 0, changed: 0 };
-  for (const item of [...diff.devices, ...diff.links, ...diff.groups, ...diff.sdn]) {
+  const items = [...diff.devices, ...diff.links, ...diff.groups, ...diff.sdn, ...diff.notes];
+  for (const item of items) {
     counts[item.kind] += 1;
   }
   if (diff.meta.length > 0) counts.changed += 1;

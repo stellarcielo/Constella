@@ -11,11 +11,19 @@ import {
   diffGhosts,
   diffRenames,
   groupKindFilter,
+  NOTE_LINE_HEIGHT,
+  NOTE_PADDING,
   type Position,
 } from "../../core";
 import { marksFor, useDiff, useTopology, useUi } from "../../store";
 import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH } from "./DeviceNode";
-import { ghostScene, type LiveNode, type SceneGroup, type SceneNode } from "./ghostGeometry";
+import {
+  ghostScene,
+  type LiveNode,
+  type SceneGroup,
+  type SceneNode,
+  type SceneNote,
+} from "./ghostGeometry";
 import type { CanvasNode } from "./nodes";
 
 export function DiffGhosts() {
@@ -40,9 +48,9 @@ export function DiffGhosts() {
     [baseline, diff, forTopology, topology, catalog],
   );
   if (!ghosts || !diff || baseline.status !== "ready") return null;
-  if (ghosts.nodes.length === 0 && ghosts.links.length === 0 && ghosts.groups.length === 0) {
-    return null;
-  }
+  const count =
+    ghosts.nodes.length + ghosts.links.length + ghosts.groups.length + ghosts.notes.length;
+  if (count === 0) return null;
 
   // 今のノードの位置(ドラッグ中も含む)
   const liveNodes = new Map<string, LiveNode>();
@@ -86,6 +94,9 @@ export function DiffGhosts() {
         {scene.groups.map((group) => (
           <GhostFrame key={keyOf(group.key)} group={group} focused={focused(group.key)} />
         ))}
+        {scene.notes.map((note) => (
+          <GhostNote key={keyOf(note.key)} note={note} focused={focused(note.key)} />
+        ))}
         {scene.links
           .filter((link) => !link.hidden && (!link.jump || focused(link.key)))
           .map((link) => (
@@ -120,6 +131,30 @@ function GhostFrame({ group, focused }: { group: SceneGroup; focused: boolean })
       <g className="diff-ghost-badge">
         <rect x={x - 7} y={y - 7} width={14} height={14} rx={4} />
         <text x={x} y={y + 4}>
+          {DIFF_SYMBOLS.removed}
+        </text>
+      </g>
+    </g>
+  );
+}
+
+/** 消えたテキスト(前の位置に、薄い破線の枠と、取り消し線の文字と「−」) */
+function GhostNote({ note, focused }: { note: SceneNote; focused: boolean }) {
+  const { x, y, width, height, fontSize } = note;
+  const lineHeight = fontSize * NOTE_LINE_HEIGHT;
+  return (
+    <g className={`diff-ghost diff-ghost-note${focused ? " focused" : ""}`}>
+      <rect className="diff-ghost-box" x={x} y={y} width={width} height={height} rx={3} />
+      <text className="diff-ghost-label diff-ghost-note-text" style={{ fontSize }}>
+        {note.lines.map((line, i) => (
+          <tspan key={i} x={x + NOTE_PADDING.x} y={y + NOTE_PADDING.y + lineHeight * (i + 0.75)}>
+            {line === "" ? " " : line}
+          </tspan>
+        ))}
+      </text>
+      <g className="diff-ghost-badge">
+        <rect x={x - 9} y={y - 7} width={14} height={14} rx={4} />
+        <text x={x - 2} y={y + 4}>
           {DIFF_SYMBOLS.removed}
         </text>
       </g>
