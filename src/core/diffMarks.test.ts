@@ -214,6 +214,19 @@ links:
     for (const key of marks.links.keys()) expect(t.links.some((l) => l.id === key)).toBe(true);
   });
 
+  it("グループ: 増えた・変わったグループに、今の Group.uid で印を付ける。消えたグループには付けない", () => {
+    const before = `${base}groups:\n  - { id: g1, kind: rack, members: [rt1] }\n  - { id: g2, members: [sw1] }\n`;
+    const after = `${base}groups:\n  - { id: g1, kind: rack, label: R1, members: [rt1] }\n  - { id: g3, members: [pve1] }\n`;
+    const { marks, after: now } = marksOf(before, after);
+    const [g1, g3] = now.groups;
+    expect(
+      [...marks.groups].map(([uid, m]) => [uid, m.kind, m.fields.map((f) => f.field)]),
+    ).toEqual([
+      [g1.uid, "changed", ["label"]],
+      [g3.uid, "added", []],
+    ]);
+  });
+
   it("空の図と比べると、すべての機器・箱・線が増えた", () => {
     const after = load(base);
     const marks = diffMarks(

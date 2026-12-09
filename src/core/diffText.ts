@@ -17,12 +17,10 @@ export const DIFF_SYMBOLS = {
   changed: "～",
 } as const satisfies Record<DiffKind, string>;
 
-/** 機器・リンクのほかに、変わったかどうかだけを調べる節の名前 */
+/** 一覧に出すもののほかに、変わったかどうかだけを調べる節の名前 */
 export const OTHER_SECTION_LABELS = {
-  groups: "グループ",
   sdn: "SDN",
   notes: "テキスト",
-  meta: "meta",
   layout: "位置",
   extra: "そのほかの項目",
 } as const satisfies Record<OtherSection, string>;
@@ -34,9 +32,9 @@ export function otherSectionNames(sections: readonly OtherSection[]): string {
     .join("・");
 }
 
-/** 機器・リンクのほかに変わった節があることの知らせ(SPEC 7.8 の文) */
+/** 一覧に出すもののほかに変わった節があることの知らせ(SPEC 7.8 の文) */
 export function otherChangesMessage(sections: readonly OtherSection[]): string {
-  return `機器・リンクのほかにも変更があります(${otherSectionNames(sections)})`;
+  return `一覧のほかにも変更があります(${otherSectionNames(sections)})`;
 }
 
 /** ツールチップの、変わった項目の前に置く行 */
@@ -102,6 +100,9 @@ export function fieldChangeText(
   if (change.field === "end") {
     return `${head}つなぎ替え: ${endText(change.before, ifName)} → ${endText(change.after, ifName)}`;
   }
+  // グループのメンバーは、増えた・消えたメンバーだけを出す(「members: ＋srv3 −srv1」)
+  const list = !options.prefix && change.field === "members" && membersDelta(change);
+  if (list) return `members: ${list}`;
   let before = diffValueText(change.before);
   let after = diffValueText(change.after);
   // 書き方だけが違う(10 と "10" など)ときは、違いが分かる書き方にする
@@ -111,6 +112,33 @@ export function fieldChangeText(
     if (before === after) return `${head}${change.field}: ${before} → ${after} (書き方の違い)`;
   }
   return `${head}${change.field}: ${before} → ${after}`;
+}
+
+/** 文字の配列か、書いていない(undefined) */
+const asNames = (value: DiffValue | undefined): string[] | undefined =>
+  value === undefined
+    ? []
+    : Array.isArray(value) && value.every((v): v is string => typeof v === "string")
+      ? value
+      : undefined;
+
+/** メンバーの増減(「＋srv3 −srv1」。重複も数える)。文字の配列でなければ undefined */
+function membersDelta(change: FieldChange): string | undefined {
+  const before = asNames(change.before);
+  const after = asNames(change.after);
+  if (!before || !after) return undefined;
+  const left = [...before];
+  const added: string[] = [];
+  for (const name of after) {
+    const i = left.indexOf(name);
+    if (i >= 0) left.splice(i, 1);
+    else added.push(name);
+  }
+  const parts = [
+    ...added.map((n) => `${DIFF_SYMBOLS.added}${n}`),
+    ...left.map((n) => `${DIFF_SYMBOLS.removed}${n}`),
+  ];
+  return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
 /** 項目の行が多すぎるときは「ほか N 件」にまとめる */

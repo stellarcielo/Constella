@@ -1,12 +1,16 @@
 // 変更の一覧(Git の差分表示。SPEC 7.8)の行。差分の結果から、並び順・名前・要約・非表示・クリックで選ぶものを作る。
 // 画面に頼らない関数にして、単体テストで確かめる。
-// 並びは、増えた → 変わった → 消えた の順に、それぞれ機器、リンクの順(各組の中は、差分の結果の順)。
+// 並びは、増えた → 変わった → 消えた の順に、それぞれ機器、リンク、グループ、図の情報の順(各組の中は、差分の結果の順)。
 
 import {
   changeDetailLines,
   changeSummary,
   type DiffKind,
+  ghostGroupKey,
   ghostLinkKey,
+  type GroupKind,
+  groupKindFilter,
+  groupName,
   type IssueTarget,
   isBridgeEndpoint,
   type Link,
@@ -21,8 +25,9 @@ export interface ChangeRow {
   /** React の key(種類と、機器 ID かリンクの番号) */
   key: string;
   kind: DiffKind;
-  what: "device" | "link";
-  /** 機器 ID、またはリンクの表示名(「C001: rt1:Gi0/0 ↔ sw1:Gi0/1」) */
+  /** meta は図の情報(タイトル・説明など。クリックで、図全体のインスペクタを出す) */
+  what: ChangeWhat;
+  /** 機器 ID、リンクの表示名(「C001: rt1:Gi0/0 ↔ sw1:Gi0/1」)、グループの名前(「ラック: R1」) */
   name: string;
   /** 変わった項目の 1 行の要約(変わったものだけ) */
   summary: string;
@@ -36,10 +41,24 @@ export interface ChangeRow {
   ghost?: string;
 }
 
+export type ChangeWhat = "device" | "link" | "group" | "meta";
+
+/** 行の種類の名前 */
+export const CHANGE_WHAT_LABELS: Record<ChangeWhat, string> = {
+  device: "機器",
+  link: "リンク",
+  group: "グループ",
+  meta: "図の情報",
+};
+
 export interface ChangeRowOptions {
   catalog: ModelCatalog;
   /** ゲストを表示しているか(隠しているときは、ゲストとブリッジの行に「非表示」と添える) */
   showGuests: boolean;
+  /** グループの枠を出しているか(隠しているときは、グループの行に「非表示」と添える) */
+  showGroups: boolean;
+  /** 表示レイヤーで出すグループの種類 */
+  groupKinds: readonly GroupKind[];
   /** IF 名の書き方(「長い名前」の設定に合わせる) */
   ifName: (name: string) => string;
 }
@@ -107,6 +126,38 @@ export function changeRows(
         hidden: hiddenLink(t, link, options),
         target: kind === "removed" ? undefined : { kind: "link", id: link.id },
         ghost: kind === "removed" && index !== undefined ? ghostLinkKey(index) : undefined,
+      });
+    }
+    const groupShown = options.showGroups ? groupKindFilter(options.groupKinds) : () => false;
+    for (const g of diff.groups) {
+      if (g.kind !== kind) continue;
+      const t = kind === "removed" ? before : after;
+      const index = kind === "removed" ? g.before : g.after;
+      const group = index === undefined ? undefined : t.groups[index];
+      if (!group || index === undefined) continue;
+      const details = kind === "changed" ? changeDetailLines(g.fields) : [];
+      rows.push({
+        key: `group:${kind}:${index}`,
+        kind,
+        what: "group",
+        name: groupName(group),
+        summary: changeSummary(details),
+        details,
+        hidden: !groupShown(group),
+        target: kind === "removed" ? undefined : { kind: "group", index },
+        ghost: kind === "removed" ? ghostGroupKey(index) : undefined,
+      });
+    }
+    if (kind === "changed" && diff.meta.length > 0) {
+      const details = changeDetailLines(diff.meta);
+      rows.push({
+        key: "meta",
+        kind,
+        what: "meta",
+        name: "タイトル・説明",
+        summary: changeSummary(details),
+        details,
+        hidden: false,
       });
     }
   }

@@ -13,15 +13,15 @@ import {
 import { expandIfName } from "./ifname";
 
 describe("差分の文言(SPEC 7.8)", () => {
-  it("機器・リンクのほかの節に、すべて名前がある", () => {
+  it("一覧に出すもののほかの節に、すべて名前がある", () => {
     for (const section of OTHER_SECTIONS) expect(OTHER_SECTION_LABELS[section]).not.toBe("");
   });
 
   it("節の名前は OTHER_SECTIONS の順に「・」でつなぎ、知らせは SPEC 7.8 の文にする", () => {
-    expect(otherSectionNames(["layout", "groups"])).toBe("グループ・位置");
-    expect(otherChangesMessage(["layout"])).toBe("機器・リンクのほかにも変更があります(位置)");
-    expect(otherChangesMessage(["groups", "layout"])).toBe(
-      "機器・リンクのほかにも変更があります(グループ・位置)",
+    expect(otherSectionNames(["layout", "sdn"])).toBe("SDN・位置");
+    expect(otherChangesMessage(["layout"])).toBe("一覧のほかにも変更があります(位置)");
+    expect(otherChangesMessage(["notes", "layout"])).toBe(
+      "一覧のほかにも変更があります(テキスト・位置)",
     );
   });
 
@@ -164,5 +164,29 @@ describe("差分の文言(SPEC 7.8)", () => {
       "Gi0/1 ↔ Gi0/5: 増えた線",
       "Gi0/8 ↔ eth1 の label: (なし) → wifi",
     ]);
+  });
+
+  it("メンバーは、増えた・消えたメンバーだけを出す。IF の members(名前の付く行)は今までどおり", () => {
+    expect(
+      fieldChangeText({
+        field: "members",
+        aspect: "logical",
+        before: ["rt1", "sw1", "sw1"],
+        after: ["sw1", "srv1"],
+      }),
+    ).toBe("members: ＋srv1 −rt1 −sw1");
+    expect(fieldChangeText({ field: "members", aspect: "logical", after: ["a"] })).toBe(
+      "members: ＋a",
+    );
+    expect(
+      fieldChangeText(
+        { field: "members", aspect: "logical", before: ["eno1"], after: ["eno1", "eno2"] },
+        { prefix: "vmbr0" },
+      ),
+    ).toBe("vmbr0 の members: eno1 → eno1, eno2");
+    // 読めない値(文字の配列でない)は、そのまま
+    expect(fieldChangeText({ field: "members", aspect: "other", before: "x", after: ["a"] })).toBe(
+      "members: x → a",
+    );
   });
 });

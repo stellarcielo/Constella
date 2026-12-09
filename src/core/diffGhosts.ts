@@ -5,9 +5,10 @@
 import { bendKey } from "./bendKeys";
 import { allBridges, bridgeKey, endpointNodeId, findBridge, resolveBridgeKey } from "./bridges";
 import { diffRenames, renamedNodeId, type TopologyDiff } from "./diff";
+import { groupTitle } from "./groupFrames";
 import { resolveGuest } from "./hosts";
 import { resolveLabel } from "./topology";
-import type { Link, ModelCatalog, Position, Topology } from "./types";
+import type { Group, Link, ModelCatalog, Position, Topology } from "./types";
 
 /** 消えた機器・ブリッジの箱 */
 export interface GhostNode {
@@ -38,13 +39,31 @@ export interface GhostLink {
   jump: boolean;
 }
 
+/** 消えたグループ(前の版のメンバーの位置に、枠を描く) */
+export interface GhostGroup {
+  /** 変更の一覧の行と同じキー(group#前の版の番号) */
+  key: string;
+  /** 前の版の groups の番号 */
+  index: number;
+  /** 枠のラベル(種類と、ラベルか ID) */
+  title: string;
+}
+
 export interface DiffGhosts {
   nodes: GhostNode[];
   links: GhostLink[];
+  groups: GhostGroup[];
 }
 
 /** ゴーストの変更の一覧のキー */
 export const ghostLinkKey = (beforeIndex: number) => `link:${beforeIndex}`;
+/** 消えたグループのキー(機器 ID・箱の ID・線のキーと重ならない) */
+export const ghostGroupKey = (beforeIndex: number) => `group#${beforeIndex}`;
+
+/** グループの名前(ID もラベルも無ければ「(ID なし)」) */
+export function groupName(group: { id: string; label?: string; kind?: Group["kind"] }): string {
+  return groupTitle({ ...group, id: group.id || "(ID なし)", uid: "", members: [], extra: {} });
+}
 
 /** 差分の結果から、消えた機器・箱・線を作る */
 export function diffGhosts(
@@ -138,7 +157,14 @@ export function diffGhosts(
       jump: !a.ghost && !b.ghost && after.jumps.has(pair),
     });
   }
-  return { nodes: [...nodes.values()], links };
+  const groups = diff.groups.flatMap((g): GhostGroup[] => {
+    const group =
+      g.kind === "removed" && g.before !== undefined ? before.groups[g.before] : undefined;
+    return group && g.before !== undefined
+      ? [{ key: ghostGroupKey(g.before), index: g.before, title: groupName(group) }]
+      : [];
+  });
+  return { nodes: [...nodes.values()], links, groups };
 }
 
 /** ゴーストを描く位置(前の版の座標。無ければ、自動で並べた位置) */
@@ -152,7 +178,7 @@ export function ghostPosition(
 
 /** 座標が無く、まだ並べていないゴーストの ID */
 export function ghostsToPlace(
-  ghosts: DiffGhosts,
+  ghosts: Pick<DiffGhosts, "nodes">,
   before: Topology,
   placed: ReadonlyMap<string, Position>,
 ): string[] {
@@ -176,7 +202,7 @@ export interface PlacedGhostNode extends GhostNode {
  * 位置の分からないゴーストは入れない
  */
 export function placeGhosts(
-  ghosts: DiffGhosts,
+  ghosts: Pick<DiffGhosts, "nodes">,
   positionOf: (ghost: string) => Position | undefined,
   addedDevices: readonly { id: string; position: Position | undefined }[],
 ): PlacedGhostNode[] {

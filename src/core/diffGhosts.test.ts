@@ -51,7 +51,7 @@ layout:
 describe("消えたもの(ゴースト。SPEC 7.8)", () => {
   it("同じ図にはゴーストが無い", () => {
     const { ghosts } = ghostsOf(base, base);
-    expect(ghosts).toEqual({ nodes: [], links: [] });
+    expect(ghosts).toEqual({ nodes: [], links: [], groups: [] });
   });
 
   it("消えた機器と、そこにつながっていた線。今もある端は今のノード、消えた端はゴースト", () => {
@@ -210,6 +210,15 @@ describe("消えたもの(ゴースト。SPEC 7.8)", () => {
     expect(ghosts.links.map((l) => [l.key, l.a, l.b, l.overlaps])).toEqual([
       ["link:3", { node: "vm1", ghost: false }, { node: "pve1:vmbr1", ghost: true }, false],
       ["link:1", { node: "edge1", ghost: false }, { node: "sw1", ghost: false }, true],
+    ]);
+  });
+
+  it("消えたグループ: キーは group#前の版の番号、名前は種類とラベルか ID", () => {
+    const before = `${base}groups:\n  - { id: keep, members: [rt1] }\n  - { id: r1, kind: rack, label: Rack 1, members: [sw1, old1] }\n  - { kind: site, members: [rt1] }\n`;
+    const after = `${base}groups:\n  - { id: keep, members: [rt1] }\n`;
+    expect(ghostsOf(before, after).ghosts.groups).toEqual([
+      { key: "group#1", index: 1, title: "ラック: Rack 1" },
+      { key: "group#2", index: 2, title: "拠点: (ID なし)" },
     ]);
   });
 });

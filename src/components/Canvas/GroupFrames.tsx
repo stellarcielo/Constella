@@ -7,14 +7,26 @@
 
 import { EdgeLabelRenderer, useNodes, ViewportPortal } from "@xyflow/react";
 import {
+  changeDetailLines,
+  DIFF_SYMBOLS,
+  DIFF_TOOLTIP_HEADER,
   type Frame,
+  type GroupDiffMark,
   groupFrames,
   groupKindFilter,
   groupTitle,
   hostFrameTitle,
   type Position,
 } from "../../core";
-import { type Selection, topologyStore, uiStore, useTopology, useUi } from "../../store";
+import {
+  marksFor,
+  type Selection,
+  topologyStore,
+  uiStore,
+  useDiff,
+  useTopology,
+  useUi,
+} from "../../store";
 import { openContextMenu } from "../ContextMenu/open";
 import type { CanvasNode } from "./nodes";
 
@@ -41,6 +53,8 @@ export function GroupFrames() {
   const showGroups = useUi((s) => s.view.showGroups);
   const kinds = useUi((s) => s.view.groupKinds);
   const selectedGroup = useTopology((s) => s.selection.group);
+  // Git の差分表示の印(SPEC 7.8)。今の図の印だけ
+  const marks = useDiff((s) => marksFor(s, topology));
   const nodes = useNodes<CanvasNode>();
 
   // 機器とブリッジの今の位置(ドラッグ中の位置も含む)。まだ並べていない機器と、隠したゲストは除く
@@ -57,6 +71,8 @@ export function GroupFrames() {
     frame.type === "host" ? hostFrameTitle(topology, catalog, frame) : groupTitle(frame.group);
   const classOf = (frame: Frame) =>
     `${kindOf(frame)}${frame.type === "group" && frame.group.uid === selectedGroup ? " selected" : ""}`;
+  const markOf = (frame: Frame) =>
+    frame.type === "group" ? marks?.groups.get(frame.group.uid) : undefined;
 
   return (
     <>
@@ -73,6 +89,23 @@ export function GroupFrames() {
               rx={10}
             />
           ))}
+          {/* 差分の印は、枠の線(種類ごとの線の種類・選んだときの色)とは別の、太い半透明の線にする */}
+          {frames.map((frame) => {
+            const mark = markOf(frame);
+            return (
+              mark && (
+                <rect
+                  key={`diff:${keyOf(frame)}`}
+                  className={`group-frame-diff diff-${mark.kind}`}
+                  x={frame.x}
+                  y={frame.y}
+                  width={frame.width}
+                  height={frame.height}
+                  rx={10}
+                />
+              )
+            );
+          })}
         </svg>
       </ViewportPortal>
       {/* ラベルは背景を付けて線より手前に描く(上から機器に入る線が横切っても読めるように) */}
@@ -82,11 +115,12 @@ export function GroupFrames() {
             key={keyOf(frame)}
             className={`group-label ${classOf(frame)} nodrag nopan`}
             style={{ transform: `translate(${frame.x + 8}px, ${frame.y + 4}px)` }}
-            title={
+            title={[
               frame.type === "host"
                 ? `${frame.host} のゲスト。クリックでホストとゲストを選択`
-                : "クリックでグループとメンバーを選択"
-            }
+                : "クリックでグループとメンバーを選択",
+              ...groupDiffLines(markOf(frame)),
+            ].join("\n")}
             onClick={() => selectMembers(frame)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -99,9 +133,30 @@ export function GroupFrames() {
             }}
           >
             {titleOf(frame)}
+            <GroupDiffBadge mark={markOf(frame)} />
           </div>
         ))}
       </EdgeLabelRenderer>
     </>
+  );
+}
+
+/** グループのラベルのツールチップに足す行(印が無ければ空) */
+function groupDiffLines(mark: GroupDiffMark | undefined): string[] {
+  if (!mark) return [];
+  if (mark.kind === "added") return [`${DIFF_TOOLTIP_HEADER} 増えたグループ`];
+  return [DIFF_TOOLTIP_HEADER, ...changeDetailLines(mark.fields)];
+}
+
+/** グループのラベルの左上の「＋」「～」 */
+function GroupDiffBadge({ mark }: { mark: GroupDiffMark | undefined }) {
+  if (!mark) return null;
+  return (
+    <span
+      className={`node-diff-badge group-diff-badge${mark.kind === "changed" ? " changed" : ""}`}
+      aria-hidden="true"
+    >
+      {DIFF_SYMBOLS[mark.kind]}
+    </span>
   );
 }

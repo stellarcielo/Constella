@@ -6,15 +6,19 @@ import {
   type DiffGhosts,
   type GhostLink,
   ghostPosition,
+  type Group,
+  groupFrames,
   type PlacedGhostNode,
   placeGhosts,
   type Position,
+  renamedNodeId,
   type Topology,
 } from "../../core";
 import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH } from "./DeviceNode";
 
-/** 今の図のノード(線の端): 線をつなぐ中心と、隠しているか */
+/** 今の図のノード(線の端): 左上の位置、線をつなぐ中心と、隠しているか */
 export interface LiveNode {
+  position: Position;
   center: Position;
   hidden: boolean;
 }
@@ -29,6 +33,17 @@ export interface SceneLink extends GhostLink {
   from: Position;
   to: Position;
   hidden: boolean;
+}
+
+/** 消えたグループの枠(前の版のメンバーの位置から、グループの枠と同じ作り方で) */
+export interface SceneGroup {
+  key: string;
+  title: string;
+  kind: Group["kind"];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** 今の線と重なるゴーストの線を、横にずらす量 */
@@ -54,8 +69,9 @@ function shift(from: Position, to: Position, by: number): [Position, Position] {
 }
 
 /**
- * 描くゴーストの機器・箱と線。位置の分からないものは入れない。ゲストを隠しているときは、ゲストと箱(と、そこにつながる線)を
- * hidden にする
+ * 描くゴーストの機器・箱・線と、消えたグループの枠。位置の分からないものは入れない。ゲストを隠しているときは、
+ * ゲストと箱(と、そこにつながる線)を hidden にする。グループの枠は、groupVisible で出すものだけ(メンバーの位置は、
+ * 前の版の座標、無ければ並べたゴーストの位置、無ければ今の位置。renames は名前の変更: 前の ID → 今の ID)
  */
 export function ghostScene(input: {
   ghosts: DiffGhosts;
@@ -64,7 +80,9 @@ export function ghostScene(input: {
   live: (id: string) => LiveNode | undefined;
   added: readonly { id: string; position: Position | undefined }[];
   showGuests: boolean;
-}): { nodes: SceneNode[]; links: SceneLink[] } {
+  renames?: ReadonlyMap<string, string>;
+  groupVisible?: (group: Group) => boolean;
+}): Scene {
   const { ghosts, before, placed, live, added, showGuests } = input;
   const nodes = placeGhosts(ghosts, (id) => ghostPosition(id, before, placed), added).map(
     (node): SceneNode => ({
@@ -84,16 +102,42 @@ export function ghostScene(input: {
       : [a.center, b.center];
     return [{ ...link, from, to, hidden: a.hidden || b.hidden }];
   });
-  return { nodes, links };
+  return { nodes, links, groups: ghostFrames(input) };
 }
 
-/** ゴーストの、表示を合わせる点(機器・箱は中心、線は真ん中)。見つからなければ undefined */
-export function ghostFocusPoint(
-  scene: { nodes: readonly SceneNode[]; links: readonly SceneLink[] },
-  key: string,
-): Position | undefined {
+export interface Scene {
+  nodes: SceneNode[];
+  links: SceneLink[];
+  groups: SceneGroup[];
+}
+
+/** 消えたグループの枠 */
+function ghostFrames(input: Parameters<typeof ghostScene>[0]): SceneGroup[] {
+  const { ghosts, before, placed, live, renames = new Map<string, string>() } = input;
+  if (ghosts.groups.length === 0) return [];
+  const visible = input.groupVisible ?? (() => true);
+  const byGroup = new Map(
+    ghosts.groups.flatMap((g) => {
+      const group = before.groups[g.index];
+      return group && visible(group) ? [[group, g] as const] : [];
+    }),
+  );
+  const positionOf = (id: string) =>
+    before.layout.get(id) ?? placed.get(id) ?? live(renamedNodeId(id, renames))?.position;
+  return groupFrames(before, positionOf, (group) => byGroup.has(group)).flatMap((frame) => {
+    const ghost = frame.type === "group" ? byGroup.get(frame.group) : undefined;
+    if (!ghost || frame.type !== "group") return [];
+    const { x, y, width, height } = frame;
+    return [{ key: ghost.key, title: ghost.title, kind: frame.group.kind, x, y, width, height }];
+  });
+}
+
+/** ゴーストの、表示を合わせる点(機器・箱は中心、線は真ん中、グループの枠は真ん中)。見つからなければ undefined */
+export function ghostFocusPoint(scene: Scene, key: string): Position | undefined {
   const node = scene.nodes.find((n) => n.id === key);
   if (node) return node.center;
+  const group = scene.groups.find((g) => g.key === key);
+  if (group) return { x: group.x + group.width / 2, y: group.y + group.height / 2 };
   const link = scene.links.find((l) => l.key === key);
   return link && { x: (link.from.x + link.to.x) / 2, y: (link.from.y + link.to.y) / 2 };
 }

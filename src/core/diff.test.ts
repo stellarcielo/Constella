@@ -45,7 +45,7 @@ layout:
   sw1: { x: 0, y: 200 }
 `;
 
-const empty: TopologyDiff = { devices: [], links: [], otherSections: [] };
+const empty: TopologyDiff = { devices: [], links: [], groups: [], meta: [], otherSections: [] };
 
 describe("2 つの版の差分(SPEC 7.8)", () => {
   it("同じ図なら差分なし。examples の図も、自分自身と比べると差分なし", () => {
@@ -446,6 +446,9 @@ layout:
         },
       ],
       links: [],
+      // グループのメンバー(pve1 → pve-a)も、ID に引きずられただけなので差分にしない
+      groups: [],
+      meta: [],
       otherSections: [],
     });
     expect(diffCounts(diff)).toEqual({ added: 0, removed: 0, changed: 1 });
@@ -792,9 +795,9 @@ links:
     });
   });
 
-  it("位置・グループ・テキスト・meta だけの変更は、機器・リンクの差分にせず、節の名前を返す", () => {
+  it("位置・テキストだけの変更は、一覧に出すものの差分にせず、節の名前を返す", () => {
     const moved = base.replace("rt1: { x: 0, y: 0 }", "rt1: { x: 40, y: 0 }");
-    expect(diffYaml(base, moved)).toEqual({ devices: [], links: [], otherSections: ["layout"] });
+    expect(diffYaml(base, moved)).toEqual({ ...empty, otherSections: ["layout"] });
     const more = `${base}  _routing: orthogonal
 groups:
   - { id: lab, kind: site, members: [rt1, sw1] }
@@ -802,7 +805,7 @@ notes:
   - { text: memo, x: 10, y: 10 }
 meta: { title: Lab }
 `;
-    expect(diffYaml(base, more).otherSections).toEqual(["groups", "notes", "meta", "layout"]);
+    expect(diffYaml(base, more).otherSections).toEqual(["notes", "layout"]);
     // 表示の範囲(_viewport)は比べない
     const viewport = base.replace("layout:\n", "layout:\n  _viewport: { x: 1, y: 2, zoom: 1.5 }\n");
     expect(diffYaml(base, viewport)).toEqual(empty);
@@ -820,6 +823,132 @@ meta: { title: Lab }
     expect(diffCounts(fromEmpty)).toEqual({ added: 5, removed: 0, changed: 0 });
     const ok = diffFromText(base, after, { catalog: testCatalog });
     expect(ok.ok && ok.diff).toEqual(empty);
+  });
+
+  it("グループ: ID で対応させ、種類・ラベル・メンバー(順は問わない)・クラスタのネットワーク(名前ごと)を比べる", () => {
+    const before = `${base}groups:
+  - { id: dc, kind: site, label: DC, members: [rt1, sw1] }
+  - id: lab
+    kind: cluster
+    members: [rt1]
+    networks: { corosync: 10.10.0.0/24, migration: 192.168.10.0/24 }
+  - { id: old, kind: rack, members: [srv1] }
+`;
+    const after = `${base}groups:
+  - id: lab
+    kind: cluster
+    members: [rt1]
+    networks: { migration: 192.168.10.0/24, corosync: 10.20.0.0/24, ceph: 10.30.0.0/24 }
+  - { id: dc, kind: rack, label: DC1, members: [sw1, srv1] }
+  - { id: new, members: [srv1] }
+`;
+    expect(diffYaml(before, after).groups).toEqual([
+      {
+        kind: "changed",
+        before: 1,
+        after: 0,
+        id: "lab",
+        fields: [
+          {
+            field: "networks.corosync",
+            aspect: "logical",
+            before: "10.10.0.0/24",
+            after: "10.20.0.0/24",
+          },
+          { field: "networks.ceph", aspect: "logical", after: "10.30.0.0/24" },
+        ],
+      },
+      {
+        kind: "changed",
+        before: 0,
+        after: 1,
+        id: "dc",
+        fields: [
+          { field: "kind", aspect: "logical", before: "site", after: "rack" },
+          { field: "label", aspect: "annotation", before: "DC", after: "DC1" },
+          { field: "members", aspect: "logical", before: ["rt1", "sw1"], after: ["sw1", "srv1"] },
+        ],
+      },
+      { kind: "added", after: 2, id: "new", fields: [] },
+      { kind: "removed", before: 2, id: "old", fields: [] },
+    ]);
+    // 並べ替え・メンバーの順だけなら差分にしない
+    const reordered = `${base}groups:
+  - { id: old, kind: rack, members: [srv1] }
+  - id: lab
+    kind: cluster
+    members: [rt1]
+    networks: { migration: 192.168.10.0/24, corosync: 10.10.0.0/24 }
+  - { id: dc, kind: site, label: DC, members: [sw1, rt1] }
+`;
+    expect(diffYaml(before, reordered)).toEqual(empty);
+  });
+
+  it("グループの ID の変更は、種類が同じで、メンバーかラベルが同じ組を 1 対 1 のときだけ見分ける", () => {
+    const groups = (text: string) => `${base}groups:\n${text}`;
+    const kinds = (b: string, a: string) =>
+      diffYaml(groups(b), groups(a)).groups.map((g) => `${g.kind}:${g.id}`);
+    // メンバーが同じ
+    const renamed = diffYaml(
+      groups("  - { id: r1, kind: rack, members: [rt1, sw1] }\n"),
+      groups("  - { id: rack-a, kind: rack, label: A, members: [sw1, rt1] }\n"),
+    ).groups;
+    expect(renamed).toEqual([
+      {
+        kind: "changed",
+        before: 0,
+        after: 0,
+        id: "rack-a",
+        fields: [
+          { field: "id", aspect: "logical", before: "r1", after: "rack-a" },
+          { field: "label", aspect: "annotation", after: "A" },
+        ],
+      },
+    ]);
+    // ラベルが同じ(メンバーは変わった)
+    expect(
+      kinds(
+        "  - { id: r1, kind: rack, label: R, members: [rt1] }\n",
+        "  - { id: r2, kind: rack, label: R, members: [sw1] }\n",
+      ),
+    ).toEqual(["changed:r2"]);
+    // 種類が違う・手がかりが無い・1 対 1 に決まらない
+    expect(
+      kinds(
+        "  - { id: r1, kind: rack, members: [rt1] }\n",
+        "  - { id: s1, kind: site, members: [rt1] }\n",
+      ),
+    ).toEqual(["added:s1", "removed:r1"]);
+    expect(
+      kinds(
+        "  - { id: r1, kind: rack, members: [rt1] }\n",
+        "  - { id: r2, kind: rack, members: [sw1] }\n",
+      ),
+    ).toEqual(["added:r2", "removed:r1"]);
+    expect(
+      kinds(
+        "  - { id: r1, kind: rack, members: [rt1] }\n  - { id: r2, kind: rack, members: [rt1] }\n",
+        "  - { id: r3, kind: rack, members: [rt1] }\n",
+      ),
+    ).toEqual(["added:r3", "removed:r1", "removed:r2"]);
+    // 同じ ID が何度もあれば、出てくる順に対応させる
+    expect(
+      kinds(
+        "  - { id: x, members: [rt1] }\n  - { id: x, members: [sw1] }\n",
+        "  - { id: x, members: [rt1] }\n  - { id: x, members: [srv1] }\n",
+      ),
+    ).toEqual(["changed:x"]);
+  });
+
+  it("図の情報(meta)のタイトル・説明の変更。件数には、グループと図の情報も入る", () => {
+    const before = `${base}meta: { title: Lab, description: old }\n`;
+    const after = `${base}meta: { title: Lab2 }\ngroups:\n  - { id: g1, members: [rt1] }\n`;
+    const diff = diffYaml(before, after);
+    expect(diff.meta).toEqual([
+      { field: "title", aspect: "annotation", before: "Lab", after: "Lab2" },
+      { field: "description", aspect: "annotation", before: "old" },
+    ]);
+    expect(diffCounts(diff)).toEqual({ added: 1, removed: 0, changed: 1 });
   });
 
   it("結果は JSON にして戻しても同じ", () => {

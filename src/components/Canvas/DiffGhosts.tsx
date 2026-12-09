@@ -1,14 +1,21 @@
-// Git の差分表示の、消えた機器・ブリッジの箱・線(ゴースト。SPEC 7.8)。前のコミットの位置に、薄い破線で描く。
+// Git の差分表示の、消えた機器・ブリッジの箱・線・グループ(ゴースト。SPEC 7.8)。前のコミットの位置に、薄い破線で描く。
 // グループの枠と同じく、線や機器より後ろの別の層に描き、クリックは拾わない(選ぶ・つなぐ・動かす対象にならない)。
 // 線の端の機器が今もあれば、今の位置(ドラッグ中も)に付いていく。飛び先表示の 2 台の間の線は、一覧で選んだときだけ描く。
 // 一覧から移ったゴーストは点滅させる(動きを減らす設定のときは、しばらく強調するだけ)。ReactFlow の子として置く。
 
 import { useNodes, ViewportPortal } from "@xyflow/react";
 import { useMemo } from "react";
-import { BRIDGE_BOX, DIFF_SYMBOLS, diffGhosts, type Position } from "../../core";
+import {
+  BRIDGE_BOX,
+  DIFF_SYMBOLS,
+  diffGhosts,
+  diffRenames,
+  groupKindFilter,
+  type Position,
+} from "../../core";
 import { useDiff, useTopology, useUi } from "../../store";
 import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH } from "./DeviceNode";
-import { ghostScene, type LiveNode, type SceneNode } from "./ghostGeometry";
+import { ghostScene, type LiveNode, type SceneGroup, type SceneNode } from "./ghostGeometry";
 import type { CanvasNode } from "./nodes";
 
 export function DiffGhosts() {
@@ -19,6 +26,8 @@ export function DiffGhosts() {
   const topology = useTopology((s) => s.topology);
   const catalog = useTopology((s) => s.catalog);
   const showGuests = useUi((s) => s.view.showGuests);
+  const showGroups = useUi((s) => s.view.showGroups);
+  const groupKinds = useUi((s) => s.view.groupKinds);
   const focus = useUi((s) => s.ghostFocus);
   const nodes = useNodes<CanvasNode>();
 
@@ -29,8 +38,10 @@ export function DiffGhosts() {
         : undefined,
     [baseline, diff, forTopology, topology, catalog],
   );
-  if (!ghosts || baseline.status !== "ready") return null;
-  if (ghosts.nodes.length === 0 && ghosts.links.length === 0) return null;
+  if (!ghosts || !diff || baseline.status !== "ready") return null;
+  if (ghosts.nodes.length === 0 && ghosts.links.length === 0 && ghosts.groups.length === 0) {
+    return null;
+  }
 
   // 今のノードの位置(ドラッグ中も含む)
   const liveNodes = new Map<string, LiveNode>();
@@ -40,12 +51,13 @@ export function DiffGhosts() {
     const height = node.type === "bridge" ? BRIDGE_BOX.height : DEVICE_ICON_BOX;
     const width = node.measured?.width ?? DEVICE_NODE_WIDTH;
     liveNodes.set(node.id, {
+      position: node.position,
       center: { x: node.position.x + width / 2, y: node.position.y + height / 2 },
       hidden: node.hidden === true,
     });
     positions.set(node.id, node.position);
   }
-  const added = (diff?.devices ?? [])
+  const added = diff.devices
     .filter((d) => d.kind === "added")
     .map((d) => ({ id: d.id, position: positions.get(d.id) }));
   const scene = ghostScene({
@@ -55,6 +67,8 @@ export function DiffGhosts() {
     live: (id) => liveNodes.get(id),
     added,
     showGuests,
+    renames: diffRenames(diff),
+    groupVisible: showGroups ? groupKindFilter(groupKinds) : () => false,
   });
   const focused = (key: string) => focus?.key === key;
   // 目立たせ直すときは、作り直して点滅をやり直す
@@ -63,6 +77,9 @@ export function DiffGhosts() {
   return (
     <ViewportPortal>
       <svg className="diff-ghosts" aria-hidden="true">
+        {scene.groups.map((group) => (
+          <GhostFrame key={keyOf(group.key)} group={group} focused={focused(group.key)} />
+        ))}
         {scene.links
           .filter((link) => !link.hidden && (!link.jump || focused(link.key)))
           .map((link) => (
@@ -82,6 +99,25 @@ export function DiffGhosts() {
           ))}
       </svg>
     </ViewportPortal>
+  );
+}
+
+/** 消えたグループ(前の版のメンバーの位置に、薄い破線の枠と、元のラベルと「−」) */
+function GhostFrame({ group, focused }: { group: SceneGroup; focused: boolean }) {
+  const { x, y, width, height } = group;
+  return (
+    <g className={`diff-ghost diff-ghost-group${focused ? " focused" : ""}`}>
+      <rect className="diff-ghost-frame" x={x} y={y} width={width} height={height} rx={10} />
+      <text className="diff-ghost-label diff-ghost-frame-label" x={x + 14} y={y + 16}>
+        {group.title}
+      </text>
+      <g className="diff-ghost-badge">
+        <rect x={x - 7} y={y - 7} width={14} height={14} rx={4} />
+        <text x={x} y={y + 4}>
+          {DIFF_SYMBOLS.removed}
+        </text>
+      </g>
+    </g>
   );
 }
 

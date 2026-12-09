@@ -13,6 +13,8 @@ const same = (name: string) => name;
 const options = (patch: Partial<ChangeRowOptions> = {}): ChangeRowOptions => ({
   catalog: testCatalog,
   showGuests: true,
+  showGroups: true,
+  groupKinds: ["site", "rack", "vlan", "subnet", "as"],
   ifName: same,
   ...patch,
 });
@@ -128,5 +130,43 @@ describe("変更の一覧の行(SPEC 7.8)", () => {
     expect(r.map((x) => x.ghost)).toEqual(["old1", "link:1"]);
     for (const row of rows().rows.filter((x) => x.kind !== "removed"))
       expect(row.ghost).toBeUndefined();
+  });
+
+  it("グループと図の情報の行: グループは今の番号で選び、消えたグループはゴーストへ。隠した種類には「非表示」", () => {
+    const b = load(
+      `${before}groups:\n  - { id: g1, kind: rack, members: [rt1] }\n  - { id: g2, kind: site, members: [sw1] }\nmeta: { title: A }\n`,
+    );
+    const a = load(
+      `${after}groups:\n  - { id: g1, kind: rack, label: R, members: [rt1] }\n  - { id: g3, members: [sw1] }\nmeta: { title: B }\n`,
+    );
+    const groupRows = (opts = options()) =>
+      changeRows(diffTopologies(b, a), b, a, opts).filter(
+        (r) => r.what === "group" || r.what === "meta",
+      );
+    expect(
+      groupRows().map((r) => [r.kind, r.what, r.name, r.summary, r.target, r.ghost, r.hidden]),
+    ).toEqual([
+      ["added", "group", "g3", "", { kind: "group", index: 1 }, undefined, false],
+      [
+        "changed",
+        "group",
+        "ラック: R",
+        "label: (なし) → R",
+        { kind: "group", index: 0 },
+        undefined,
+        false,
+      ],
+      ["changed", "meta", "タイトル・説明", "title: A → B", undefined, undefined, false],
+      ["removed", "group", "拠点: g2", "", undefined, "group#1", false],
+    ]);
+    // ラックを出さない表示レイヤー・グループを隠したとき
+    expect(
+      groupRows(options({ groupKinds: ["site"] })).find((r) => r.name === "ラック: R")?.hidden,
+    ).toBe(true);
+    expect(
+      groupRows(options({ showGroups: false }))
+        .filter((r) => r.what === "group")
+        .every((r) => r.hidden),
+    ).toBe(true);
   });
 });

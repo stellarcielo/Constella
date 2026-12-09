@@ -57,7 +57,7 @@ describe("ステータスバーの差分(SPEC 7.8)", () => {
     });
     expect(view?.title.split("\n")).toEqual([
       "前のコミットと比べています: a1b2c3d 2026-12-05 14:03 機器を足す",
-      "増えた 2・消えた 1・変わった 3(機器とリンク)",
+      "増えた 2・消えた 1・変わった 3(機器・リンク・グループ・図の情報)",
     ]);
   });
 
@@ -66,25 +66,23 @@ describe("ステータスバーの差分(SPEC 7.8)", () => {
     const other = diffStatusView(input({ otherSections: ["layout"] }));
     expect(other).toMatchObject({
       tone: "other",
-      text: "機器・リンクのほかにも変更があります(位置)",
+      text: "一覧のほかにも変更があります(位置)",
     });
     expect(other?.title.split("\n")).toEqual([
       "前のコミットと比べています: a1b2c3d 2026-12-05 14:03 機器を足す",
-      "機器とリンクに変更はありません",
-      "機器・リンクのほかにも変更があります(位置)",
+      "機器・リンク・グループ・図の情報に変更はありません",
+      "一覧のほかにも変更があります(位置)",
     ]);
-    const all = diffStatusView(
-      input({ otherSections: ["groups", "sdn", "notes", "meta", "layout", "extra"] }),
-    );
+    const all = diffStatusView(input({ otherSections: ["sdn", "notes", "layout", "extra"] }));
     expect(all?.title).toContain(
-      "機器・リンクのほかにも変更があります(グループ・SDN・テキスト・meta・位置・そのほかの項目)",
+      "一覧のほかにも変更があります(SDN・テキスト・位置・そのほかの項目)",
     );
     // 件数があれば、ほかの変更はツールチップだけ
     const both = diffStatusView(
       input({ counts: { added: 1, removed: 0, changed: 0 }, otherSections: ["layout"] }),
     );
     expect(both?.text).toBe("＋1");
-    expect(both?.title).toContain("機器・リンクのほかにも変更があります(位置)");
+    expect(both?.title).toContain("一覧のほかにも変更があります(位置)");
   });
 
   it("構文エラーの間はツールチップで知らせ(Q5)、正しく読めた図が無ければ件数を出さない(Q1)", () => {

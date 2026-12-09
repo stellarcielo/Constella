@@ -25,11 +25,19 @@ export interface LinkDiffMark {
   fields: readonly FieldChange[];
 }
 
+/** グループの印。fields は変わった項目(増えたグループは空) */
+export interface GroupDiffMark {
+  kind: DiffMarkKind;
+  fields: readonly FieldChange[];
+}
+
 export interface DiffMarks {
   /** 機器 ID か箱の ID(bridgeKey。IF 名は書いたとおり) → 印 */
   nodes: ReadonlyMap<string, NodeDiffMark>;
   /** 今の版の Link.id(その図の中だけで使える) → 印 */
   links: ReadonlyMap<string, LinkDiffMark>;
+  /** 今の版の Group.uid(その図の中だけで使える) → 印 */
+  groups: ReadonlyMap<string, GroupDiffMark>;
 }
 
 const ADDED: NodeDiffMark = Object.freeze({ kind: "added", fields: [], interfaces: [] });
@@ -85,7 +93,14 @@ export function diffMarks(diff: TopologyDiff, before: Topology, after: Topology)
     const link = after.links[l.after];
     if (link) links.set(link.id, { kind: l.kind, fields: l.fields });
   }
-  return { nodes, links };
+
+  const groups = new Map<string, GroupDiffMark>();
+  for (const g of diff.groups) {
+    if (g.kind === "removed" || g.after === undefined) continue;
+    const group = after.groups[g.after];
+    if (group) groups.set(group.uid, { kind: g.kind, fields: g.fields });
+  }
+  return { nodes, links, groups };
 }
 
 /**

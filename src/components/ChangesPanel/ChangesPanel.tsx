@@ -1,12 +1,13 @@
 // 変更の一覧(Git の差分表示。SPEC 7.8)。ステータスバーの件数をクリックすると開く。問題パネルと同じ場所に出す。
-// 増えた → 変わった → 消えた の順に、機器、リンクの順で並べる。今ある機器・リンクの行をクリックすると、
-// それを選んで表示を合わせ、YAML エディタを出していれば該当行へ移る。消えたものの行をクリックすると、
-// 前のコミットの位置(ゴースト)へ表示を動かして、目立たせる。
+// 増えた → 変わった → 消えた の順に、機器、リンク、グループ、図の情報の順で並べる。今ある機器・リンク・グループの
+// 行をクリックすると、それを選んで表示を合わせ、YAML エディタを出していれば該当行へ移る。消えたものの行をクリックすると、
+// 前のコミットの位置(ゴースト)へ表示を動かして、目立たせる。図の情報の行は、図全体のインスペクタを出す。
 
 import { useMemo } from "react";
 import {
   diffCounts,
   diffGhosts,
+  diffRenames,
   DIFF_SYMBOLS,
   type DiffKind,
   type IssueTarget,
@@ -35,7 +36,7 @@ import {
   YAML_BROKEN_NOTE,
 } from "../diffTexts";
 import { useIfNameFormatter } from "../ifNames";
-import { type ChangeRow, changeRows } from "./changeRows";
+import { CHANGE_WHAT_LABELS, type ChangeRow, changeRows } from "./changeRows";
 import "../ProblemsPanel/ProblemsPanel.css";
 import "./ChangesPanel.css";
 
@@ -60,6 +61,12 @@ function select(target: IssueTarget): void {
   if (focus.devices.length > 0) ui.requestView({ focus: focus.devices });
 }
 
+/** 図の情報(タイトル・説明)を出す: 選択を外して、図全体のインスペクタにする */
+function showDiagramInfo(): void {
+  uiStore.getState().setMode("select");
+  topologyStore.getState().setSelection({ devices: [], links: [] });
+}
+
 /** ゴースト(消えたもの)の位置へ表示を動かして、目立たせる */
 function focusGhost(key: string, point: { x: number; y: number } | undefined): void {
   const ui = uiStore.getState();
@@ -75,6 +82,8 @@ export function ChangesPanel() {
   const catalog = useTopology((s) => s.catalog);
   const yamlBroken = useTopology((s) => s.yamlErrors.length > 0);
   const showGuests = useUi((s) => s.view.showGuests);
+  const showGroups = useUi((s) => s.view.showGroups);
+  const groupKinds = useUi((s) => s.view.groupKinds);
   const autoPositions = useTopology((s) => s.autoPositions);
   const placed = useDiff((s) => s.ghostPositions);
   const ifName = useIfNameFormatter();
@@ -82,9 +91,15 @@ export function ChangesPanel() {
   const rows = useMemo(
     () =>
       baseline.status === "ready" && diff && forTopology
-        ? changeRows(diff, baseline.before, forTopology, { catalog, showGuests, ifName })
+        ? changeRows(diff, baseline.before, forTopology, {
+            catalog,
+            showGuests,
+            showGroups,
+            groupKinds,
+            ifName,
+          })
         : [],
-    [baseline, diff, forTopology, catalog, showGuests, ifName],
+    [baseline, diff, forTopology, catalog, showGuests, showGroups, groupKinds, ifName],
   );
   const counts = diff ? diffCounts(diff) : undefined;
   // ゴーストの位置(消えた行から移る先と、同じ位置に増えた機器)。今の図の位置はストアから読む
@@ -98,12 +113,13 @@ export function ChangesPanel() {
       live: (id) => {
         const position = nodePosition(topology, autoPositions, id);
         const kind = topology.devices.has(id) ? "device" : "bridge";
-        return position && { center: ghostCenter(kind, position), hidden: false };
+        return position && { position, center: ghostCenter(kind, position), hidden: false };
       },
       added: diff.devices
         .filter((d) => d.kind === "added")
         .map((d) => ({ id: d.id, position: nodePosition(topology, autoPositions, d.id) })),
       showGuests: true,
+      renames: diffRenames(diff),
     });
   }, [baseline, diff, forTopology, topology, catalog, placed, autoPositions]);
   const nearAdded = new Map(
@@ -214,7 +230,7 @@ function ChangesBody({
   if (rows.length === 0) {
     return (
       <>
-        <p className="problems-empty">機器とリンクに変更はありません</p>
+        <p className="problems-empty">一覧に出す変更はありません</p>
         {other && <p className="changes-note">{other}</p>}
       </>
     );
@@ -228,7 +244,7 @@ function ChangesBody({
             <span className={`change-symbol change-${row.kind}`} aria-label={KIND_LABELS[row.kind]}>
               {DIFF_SYMBOLS[row.kind]}
             </span>
-            <span className="change-what">{row.what === "device" ? "機器" : "リンク"}</span>
+            <span className="change-what">{CHANGE_WHAT_LABELS[row.what]}</span>
             <span className="change-name">{row.name}</span>
             {row.summary && <span className="change-summary">{row.summary}</span>}
             {near && <span className="change-summary">同じ位置に増えた機器 {near}</span>}
@@ -236,7 +252,7 @@ function ChangesBody({
           </>
         );
         const title = [
-          `${KIND_LABELS[row.kind]}${row.what === "device" ? "機器" : "リンク"}: ${row.name}`,
+          `${KIND_LABELS[row.kind]}${CHANGE_WHAT_LABELS[row.what]}: ${row.name}`,
           ...row.details,
         ].join("\n");
         const { target, ghost } = row;
@@ -248,6 +264,15 @@ function ChangesBody({
                 className={`problem change change-${row.kind}`}
                 title={title}
                 onClick={() => select(target)}
+              >
+                {content}
+              </button>
+            ) : row.what === "meta" ? (
+              <button
+                type="button"
+                className={`problem change change-${row.kind}`}
+                title={`${title}\nクリックで、図全体のインスペクタ(タイトル・説明)を出す`}
+                onClick={showDiagramInfo}
               >
                 {content}
               </button>

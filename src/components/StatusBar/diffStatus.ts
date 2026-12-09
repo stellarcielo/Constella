@@ -125,7 +125,9 @@ export function diffStatusView(input: DiffStatusInput): DiffStatusView | undefin
             : { tone: "same", text: "変更なし", spoken: "変更なし" };
       const title = [
         base,
-        total > 0 ? `${spokenCounts(counts)}(機器とリンク)` : "機器とリンクに変更はありません",
+        total > 0
+          ? `${spokenCounts(counts)}(機器・リンク・グループ・図の情報)`
+          : "機器・リンク・グループ・図の情報に変更はありません",
         // 「…」で切れたときのために、ほかの節の変更はいつもツールチップに出す
         ...(other ? [other] : []),
         ...(yamlBroken ? [YAML_BROKEN_NOTE] : []),

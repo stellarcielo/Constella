@@ -762,6 +762,21 @@
   text-anchor: middle;
 }
 
+/* 消えたグループの枠 */
+.diff-ghost-frame {
+  fill: none;
+  stroke: var(--diff-removed);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  opacity: 0.85;
+}
+
+.diff-ghost-frame-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: start;
+}
+
 .diff-ghost-link {
   stroke: var(--diff-removed);
   stroke-width: 2;
@@ -771,6 +786,7 @@
 
 /* 一覧から移ったゴースト: 2 秒強調し、その間に 3 回点滅させる(動きを減らす設定のときは、強調だけ) */
 .diff-ghost.focused .diff-ghost-box,
+.diff-ghost.focused .diff-ghost-frame,
 .diff-ghost-link.focused {
   animation: diff-ghost-focus 2s linear 1;
 }
@@ -874,6 +890,28 @@
 .group-frame.selected {
   stroke: var(--accent);
   stroke-width: 2.5;
+}
+
+/* グループの差分の印(SPEC 7.8)。枠の線とは別の、太い半透明の線(増えたは実線、変わったは長めの破線) */
+.group-frame-diff {
+  fill: none;
+  stroke-width: 8;
+}
+
+.group-frame-diff.diff-added {
+  stroke: var(--diff-added);
+  stroke-opacity: var(--diff-added-halo, 0.3);
+}
+
+.group-frame-diff.diff-changed {
+  stroke: var(--diff-changed);
+  stroke-opacity: var(--diff-changed-halo, 0.4);
+  stroke-dasharray: 12 6;
+}
+
+.group-diff-badge {
+  top: -7px;
+  left: -10px;
 }
 
 /* 枠のラベル。線より手前に背景付きで描き、クリックでメンバーを選択する */

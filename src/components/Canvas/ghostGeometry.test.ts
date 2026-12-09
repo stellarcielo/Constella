@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyTopology, type DiffGhosts } from "../../core";
+import { createEmptyTopology, type DiffGhosts, parseTopology } from "../../core";
+import { testCatalog } from "../../core/testFixtures";
 import { ghostCenter, ghostFocusPoint, ghostScene } from "./ghostGeometry";
 
 const ghosts: DiffGhosts = {
@@ -37,10 +38,11 @@ const ghosts: DiffGhosts = {
       jump: false,
     },
   ],
+  groups: [],
 };
 const live = new Map([
-  ["sw1", { center: { x: 0, y: 0 }, hidden: false }],
-  ["rt1", { center: { x: 100, y: 0 }, hidden: false }],
+  ["sw1", { position: { x: -48, y: -26 }, center: { x: 0, y: 0 }, hidden: false }],
+  ["rt1", { position: { x: 52, y: -26 }, center: { x: 100, y: 0 }, hidden: false }],
 ]);
 const positions = new Map([
   ["old1", { x: 200, y: 100 }],
@@ -85,5 +87,67 @@ describe("ゴーストを描く位置(SPEC 7.8)", () => {
     expect(ghostFocusPoint(s, "old1")).toEqual({ x: 248, y: 126 });
     expect(ghostFocusPoint(s, "link:0")).toEqual({ x: 124, y: 63 });
     expect(ghostFocusPoint(s, "nope")).toBeUndefined();
+  });
+
+  it("消えたグループの枠: 前の版の座標(無ければ並べた位置・今の位置)から作る。出さない種類は入れない", () => {
+    const result = parseTopology(
+      `constella: 1
+devices:
+  a: { model: generic-server-2 }
+  b: { model: generic-server-2 }
+  c: { model: generic-server-2 }
+groups:
+  - { id: r1, kind: rack, members: [a, b] }
+  - { id: s1, kind: site, members: [c] }
+layout:
+  a: { x: 0, y: 0 }
+`,
+      { catalog: testCatalog },
+    );
+    if (!result.ok) throw new Error("parse");
+    const before = result.topology;
+    const withGroups: DiffGhosts = {
+      nodes: [],
+      links: [],
+      groups: [
+        { key: "group#0", index: 0, title: "ラック: r1" },
+        { key: "group#1", index: 1, title: "サイト: s1" },
+      ],
+    };
+    const scene = ghostScene({
+      ghosts: withGroups,
+      before,
+      // b は並べたゴーストの位置、c は今の位置(名前を変えて c2)
+      placed: new Map([["b", { x: 200, y: 0 }]]),
+      live: (id) =>
+        id === "c2"
+          ? { position: { x: 400, y: 0 }, center: { x: 448, y: 26 }, hidden: false }
+          : undefined,
+      added: [],
+      showGuests: true,
+      renames: new Map([["c", "c2"]]),
+      groupVisible: (g) => g.kind === "rack" || g.kind === "site",
+    });
+    expect(scene.groups.map((g) => g.key)).toEqual(["group#0", "group#1"]);
+    const rack = scene.groups[0];
+    // a(0, 0)と b(200, 0)を囲む(枠の作り方はグループの枠と同じ)
+    expect(rack.x).toBeLessThan(0);
+    expect(rack.x + rack.width).toBeGreaterThan(200 + 96);
+    expect(scene.groups[1].x).toBeLessThan(400);
+    expect(ghostFocusPoint(scene, "group#0")).toEqual({
+      x: rack.x + rack.width / 2,
+      y: rack.y + rack.height / 2,
+    });
+    // 出さない種類(サイト)は入れない
+    const racksOnly = ghostScene({
+      ghosts: withGroups,
+      before,
+      placed: new Map([["b", { x: 200, y: 0 }]]),
+      live: () => undefined,
+      added: [],
+      showGuests: true,
+      groupVisible: (g) => g.kind === "rack",
+    });
+    expect(racksOnly.groups.map((g) => g.key)).toEqual(["group#0"]);
   });
 });

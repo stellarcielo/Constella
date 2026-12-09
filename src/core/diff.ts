@@ -1,11 +1,13 @@
 // 2 つの版の図の差分(Git の差分表示。SPEC 7.8)。前の版(HEAD のときのファイル)と今の図を比べ、
-// 増えた・消えた・変わった機器とリンクを返す。画面に頼らない形にして、CLI・MCP でも使えるようにする。
+// 増えた・消えた・変わった機器・リンク・グループと、図の情報(meta)の変更を返す。画面に頼らない形にして、
+// CLI・MCP でも使えるようにする。
 //
 // - 比べるのは YAML に書いた値(モデルの定義で決まる値は比べない)。読めない値(extra に残った元の値)も
 //   同じ項目として比べる。
 // - 機器は ID、IF は IF 名(ifNameKey)、リンクは順番を問わない両端の組で対応させる。残ったリンクは、
 //   前と今に 1 本ずつだけある同じリンクID どうしで対応させる。
-// - グループ・SDN・テキスト・meta・位置などは、変わったかどうかだけを調べる(otherSections)。
+// - グループは ID(ID を変えたものは、種類とメンバーかラベル)で対応させる。
+// - SDN・テキスト・位置などは、変わったかどうかだけを調べる(otherSections)。
 // - 結果はそのまま JSON にできる形(Map やメモリ上の uid は入れない)。
 
 import { bridgeKey, isBridgeEndpoint, parseBridgeKey } from "./bridges";
@@ -21,9 +23,11 @@ import type {
   Device,
   Endpoint,
   Extra,
+  Group,
   InterfaceInfo,
   Issue,
   Link,
+  Meta,
   ModelCatalog,
   Position,
   Topology,
@@ -86,14 +90,30 @@ export interface LinkDiff {
   fields: FieldChange[];
 }
 
-/** 機器・リンクのほかに、変わったかどうかだけを調べる節 */
-export const OTHER_SECTIONS = ["groups", "sdn", "notes", "meta", "layout", "extra"] as const;
+/** グループの差分。番号は groups の中の位置(読めた項目だけの並び) */
+export interface GroupDiff {
+  kind: DiffKind;
+  /** 前の版の groups の番号(消えた・変わったとき) */
+  before?: number;
+  /** 今の版の groups の番号(増えた・変わったとき) */
+  after?: number;
+  /** ID(今の版にあれば今の ID、無ければ前の ID。書いていなければ空) */
+  id: string;
+  /** 変わった項目(kind が changed のときだけ)。ID を変えたグループは、先頭に項目 id */
+  fields: FieldChange[];
+}
+
+/** 一覧に出すもののほかに、変わったかどうかだけを調べる節 */
+export const OTHER_SECTIONS = ["sdn", "notes", "layout", "extra"] as const;
 export type OtherSection = (typeof OTHER_SECTIONS)[number];
 
 export interface TopologyDiff {
   devices: DeviceDiff[];
   links: LinkDiff[];
-  /** 変わった、機器・リンクのほかの節(OTHER_SECTIONS の順) */
+  groups: GroupDiff[];
+  /** 図の情報(meta。タイトル・説明など)の変わった項目 */
+  meta: FieldChange[];
+  /** 変わった、一覧に出すもののほかの節(OTHER_SECTIONS の順) */
   otherSections: OtherSection[];
 }
 
@@ -128,6 +148,17 @@ const DEVICE_FIELDS = {
   Exclude<keyof Device, "id" | "uid" | "interfaces" | "extra">,
   FieldSpec
 >;
+
+const GROUP_FIELDS = {
+  kind: { yaml: "kind", aspect: "logical" },
+  label: { yaml: "label", aspect: "annotation" },
+  members: { yaml: "members", aspect: "logical", compare: "unordered" },
+} as const satisfies Record<Exclude<keyof Group, "id" | "uid" | "networks" | "extra">, FieldSpec>;
+
+const META_FIELDS = {
+  title: { yaml: "title", aspect: "annotation" },
+  description: { yaml: "description", aspect: "annotation" },
+} as const satisfies Record<Exclude<keyof Meta, "extra">, FieldSpec>;
 
 const INTERFACE_FIELDS = {
   description: { yaml: "description", aspect: "annotation" },
@@ -758,6 +789,126 @@ function diffLinks(before: Topology, after: Topology, catalog?: ModelCatalog): L
 }
 
 // ---------------------------------------------------------------------------
+// グループ
+// ---------------------------------------------------------------------------
+
+/** グループの書いた ID(読めない値も)。ID の無いグループは undefined */
+function groupKey(group: Group): string | undefined {
+  if (group.id !== "") return JSON.stringify(group.id);
+  const raw = own(group.extra, "id");
+  return raw === undefined ? undefined : stableJson(raw);
+}
+
+/** グループの書いた ID の値(項目 id の前・今に使う) */
+function writtenGroupId(group: Group): unknown {
+  return group.id !== "" ? group.id : own(group.extra, "id");
+}
+
+/**
+ * ID を変えたグループとみなせるか: 書いた種類が同じで、メンバー(順は問わない)かラベルが同じ(どちらも
+ * 空でないとき)
+ */
+function looksRenamedGroup(old: Group, now: Group): boolean {
+  const kind = (g: Group) => stableJson(writtenValue(g.kind, g.extra, "kind") ?? null);
+  if (kind(old) !== kind(now)) return false;
+  const members = (g: Group) =>
+    writtenValue(g.members.length > 0 ? g.members : undefined, g.extra, "members");
+  const m = members(old);
+  if (m !== undefined && comparable(m, "unordered") === comparable(members(now), "unordered")) {
+    return true;
+  }
+  const label = (g: Group) => writtenValue(g.label, g.extra, "label");
+  const l = label(old);
+  return l !== undefined && l !== "" && stableJson(l) === stableJson(label(now));
+}
+
+/** クラスタのネットワーク。名前ごとに比べる(書いた順は問わない)。読めない値は、まとめて比べる */
+function compareNetworks(old: Group, now: Group): FieldChange[] {
+  const rawOld = own(old.extra, "networks");
+  const rawNow = own(now.extra, "networks");
+  if (rawOld !== undefined || rawNow !== undefined) {
+    const b = old.networks ? Object.fromEntries(old.networks) : rawOld;
+    const a = now.networks ? Object.fromEntries(now.networks) : rawNow;
+    return stableJson(b) === stableJson(a) ? [] : [change("networks", "logical", b, a)];
+  }
+  const names = [...new Set([...(now.networks?.keys() ?? []), ...(old.networks?.keys() ?? [])])];
+  return names.flatMap((name) => {
+    const b = old.networks?.get(name);
+    const a = now.networks?.get(name);
+    return b === a ? [] : [change(`networks.${name}`, "logical", b, a)];
+  });
+}
+
+/** 対応させた 2 つのグループの、変わった項目(ID は対応のさせ方で決めるので、ここでは比べない) */
+function compareGroup(old: Group, now: Group): FieldChange[] {
+  return [
+    ...compareFields(old, now, GROUP_FIELDS).filter(
+      (f) => f.field !== "id" && f.field !== "networks",
+    ),
+    ...compareNetworks(old, now),
+  ];
+}
+
+/**
+ * グループの差分(SPEC 7.8)。before は名前の変更を当てた前の版(メンバーの機器 ID は今の ID)。
+ * 1. 書いた ID で対応させる(同じ ID が何度もあれば、出てくる順に)。
+ * 2. 残りを、ID を変えたとみなせる組(looksRenamedGroup)で、互いに 1 つだけのときに対応させる。
+ * 並べ替えただけなら差分にしない。増えた・変わったものは今の版の順、そのあとに消えたものを前の版の順で並べる
+ */
+function diffGroups(before: Topology, after: Topology): GroupDiff[] {
+  const matched = new Map<number, number>();
+  const usedBefore = new Set<number>();
+  const queues = new Map<string, number[]>();
+  before.groups.forEach((group, i) => {
+    const key = groupKey(group);
+    if (key !== undefined) pushTo(queues, key, i);
+  });
+  after.groups.forEach((group, j) => {
+    const key = groupKey(group);
+    const i = key === undefined ? undefined : queues.get(key)?.shift();
+    if (i === undefined) return;
+    matched.set(j, i);
+    usedBefore.add(i);
+  });
+
+  const candidatesOfAfter = new Map<number, number[]>();
+  const candidatesOfBefore = new Map<number, number[]>();
+  after.groups.forEach((now, j) => {
+    if (matched.has(j)) return;
+    before.groups.forEach((old, i) => {
+      if (usedBefore.has(i) || !looksRenamedGroup(old, now)) return;
+      pushTo(candidatesOfAfter, j, i);
+      pushTo(candidatesOfBefore, i, j);
+    });
+  });
+  for (const [j, is] of candidatesOfAfter) {
+    const [i] = is;
+    if (is.length !== 1 || i === undefined || candidatesOfBefore.get(i)?.length !== 1) continue;
+    matched.set(j, i);
+    usedBefore.add(i);
+  }
+
+  const diffs: GroupDiff[] = [];
+  after.groups.forEach((now, j) => {
+    const i = matched.get(j);
+    const old = i === undefined ? undefined : before.groups[i];
+    if (i === undefined || !old) {
+      diffs.push({ kind: "added", after: j, id: now.id, fields: [] });
+      return;
+    }
+    const fields = compareGroup(old, now);
+    if (groupKey(old) !== groupKey(now)) {
+      fields.unshift(change("id", "logical", writtenGroupId(old), writtenGroupId(now)));
+    }
+    if (fields.length > 0) diffs.push({ kind: "changed", before: i, after: j, id: now.id, fields });
+  });
+  before.groups.forEach((old, i) => {
+    if (!usedBefore.has(i)) diffs.push({ kind: "removed", before: i, id: old.id, fields: [] });
+  });
+  return diffs;
+}
+
+// ---------------------------------------------------------------------------
 // 機器・リンクのほかの節(変わったかどうかだけ)
 // ---------------------------------------------------------------------------
 
@@ -791,15 +942,6 @@ function normalizedEntries<V>(map: ReadonlyMap<string, V>, norm: (key: string) =
 }
 
 const SECTION_SNAPSHOTS: Record<OtherSection, (t: Topology) => unknown> = {
-  groups: (t) =>
-    t.groups.map((g) => ({
-      id: g.id,
-      kind: g.kind,
-      label: g.label,
-      members: [...g.members].sort(),
-      networks: g.networks ? [...g.networks] : undefined,
-      extra: g.extra,
-    })),
   sdn: (t) => ({
     // ゾーンのブリッジは、IF 名の書き方の違いをならす(findBridge と同じ)
     zones: normalizedEntries(t.sdn.zones, (k) => k).map(([id, z]) => [
@@ -817,7 +959,6 @@ const SECTION_SNAPSHOTS: Record<OtherSection, (t: Topology) => unknown> = {
     extra: t.sdn.extra,
   }),
   notes: (t) => t.notes.map(({ text, x, y, size, extra }) => ({ text, x, y, size, extra })),
-  meta: (t) => t.meta,
   layout: (t) => ({
     positions: normalizedEntries(t.layout, layoutKeyNorm),
     labels: normalizedEntries(t.labelLayout, labelKeyNorm),
@@ -863,6 +1004,8 @@ export function diffTopologies(
   return {
     devices: diffDevices(base, after, renames),
     links: diffLinks(base, after, catalog),
+    groups: diffGroups(base, after),
+    meta: compareFields(base.meta, after.meta, META_FIELDS),
     otherSections: diffOtherSections(base, after),
   };
 }
@@ -888,9 +1031,10 @@ export function diffFromText(
   };
 }
 
-/** 機器とリンクの、増えた・消えた・変わったの数 */
+/** 一覧に出すもの(機器・リンク・グループ・図の情報)の、増えた・消えた・変わったの数 */
 export function diffCounts(diff: TopologyDiff): DiffCounts {
   const counts: DiffCounts = { added: 0, removed: 0, changed: 0 };
-  for (const item of [...diff.devices, ...diff.links]) counts[item.kind] += 1;
+  for (const item of [...diff.devices, ...diff.links, ...diff.groups]) counts[item.kind] += 1;
+  if (diff.meta.length > 0) counts.changed += 1;
   return counts;
 }
