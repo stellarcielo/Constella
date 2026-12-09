@@ -42,6 +42,8 @@
   --diff-changed: #b95ba4;
   /* 消えたもの(ゴースト)は、薄い灰色の破線 */
   --diff-removed: #7d8590;
+  /* 動かした機器・箱(増えた・変わった・消えた・エラー・警告・アクセントとは別の色) */
+  --diff-moved: #1a8fb8;
   /* 線の下に敷く半透明の線の濃さ(テーマで変えない) */
   --diff-added-halo: 0.3;
   --diff-changed-halo: 0.4;
@@ -120,6 +122,7 @@
   --diff-added: #20b088;
   --diff-changed: #cc66c0;
   --diff-removed: #8b949e;
+  --diff-moved: #56b4e9;
 
   --role-cloud: #8d96a0;
   --role-router: #6ea8ff;

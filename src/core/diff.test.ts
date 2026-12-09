@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { builtinCatalog } from "../library";
-import { diffCounts, diffFromText, diffTopologies, type TopologyDiff } from "./diff";
+import {
+  diffCounts,
+  diffFromText,
+  diffTopologies,
+  layoutChangeCount,
+  type TopologyDiff,
+} from "./diff";
 import { parseTopology } from "./parse";
 import { specExample, testCatalog } from "./testFixtures";
 import { createEmptyTopology } from "./topology";
@@ -52,6 +58,7 @@ const empty: TopologyDiff = {
   meta: [],
   sdn: [],
   notes: [],
+  layout: { moved: [], labels: 0, bends: 0, jumps: 0 },
   otherSections: [],
 };
 
@@ -459,6 +466,7 @@ layout:
       meta: [],
       sdn: [],
       notes: [],
+      layout: { moved: [], labels: 0, bends: 0, jumps: 0 },
       otherSections: [],
     });
     expect(diffCounts(diff)).toEqual({ added: 0, removed: 0, changed: 1 });
@@ -805,9 +813,15 @@ links:
     });
   });
 
-  it("位置だけの変更は、一覧に出すものの差分にせず、節の名前を返す", () => {
+  it("位置だけの変更は、一覧に出すものの差分にせず、位置の差分に入れる。知らない項目はほかの節", () => {
     const moved = base.replace("rt1: { x: 0, y: 0 }", "rt1: { x: 40, y: 0 }");
-    expect(diffYaml(base, moved)).toEqual({ ...empty, otherSections: ["layout"] });
+    expect(diffYaml(base, moved)).toEqual({
+      ...empty,
+      layout: {
+        ...empty.layout,
+        moved: [{ id: "rt1", kind: "device", before: { x: 0, y: 0 }, after: { x: 40, y: 0 } }],
+      },
+    });
     const more = `${base}  _routing: orthogonal
 groups:
   - { id: lab, kind: site, members: [rt1, sw1] }
@@ -815,7 +829,11 @@ notes:
   - { text: memo, x: 10, y: 10 }
 meta: { title: Lab }
 `;
-    expect(diffYaml(base, more).otherSections).toEqual(["layout"]);
+    expect(diffYaml(base, more).layout.routing).toEqual({
+      before: "straight",
+      after: "orthogonal",
+    });
+    expect(diffYaml(base, `${base}extra-top: 1\n`).otherSections).toEqual(["extra"]);
     // 表示の範囲(_viewport)は比べない
     const viewport = base.replace("layout:\n", "layout:\n  _viewport: { x: 1, y: 2, zoom: 1.5 }\n");
     expect(diffYaml(base, viewport)).toEqual(empty);
@@ -1081,6 +1099,75 @@ sdn:
     ).toEqual(["added", "removed"]);
   });
 
+  it("位置: 両方の版にある機器・箱の座標を比べる。増えた・消えた機器の座標・ラベル・曲げた点は数えない", () => {
+    const before = `constella: 1
+devices:
+  rt1: { model: generic-router-4 }
+  sw1: { model: generic-l2switch-24 }
+  auto: { model: generic-server-2 }
+  gone: { model: generic-server-2 }
+  pve1: { model: generic-hypervisor-4, interfaces: { vmbr0: { type: bridge } } }
+links:
+  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }
+  - { a: sw1:Gi0/2, b: gone:eth0 }
+layout:
+  rt1: { x: 0, y: 0 }
+  sw1: { x: 0, y: 200 }
+  gone: { x: 400, y: 0 }
+  pve1:vmbr0: { x: 10, y: 10 }
+  _labels:
+    rt1:Gi0/0: { along: 30, side: 4 }
+    gone:eth0: { along: 20, side: 2 }
+  _bends:
+    rt1 sw1: [{ x: 5, y: 100 }]
+`;
+    const after = `constella: 1
+devices:
+  rt1: { model: generic-router-4 }
+  sw1: { model: generic-l2switch-24 }
+  auto: { model: generic-server-2 }
+  new: { model: generic-server-2 }
+  pve1: { model: generic-hypervisor-4, interfaces: { VMBR0: { type: bridge } } }
+links:
+  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }
+layout:
+  rt1: { x: 40, y: 0 }
+  auto: { x: 100, y: 300 }
+  new: { x: 500, y: 0 }
+  pve1:VMBR0: { x: 10, y: 50 }
+  _routing: orthogonal
+  _labels:
+    rt1:Gi0/0: { along: 40, side: 4 }
+  _bends:
+    rt1 sw1: [{ x: 5, y: 120 }]
+  _jumps:
+    rt1 sw1: {}
+`;
+    const { layout } = diffYaml(before, after);
+    expect(layout).toEqual({
+      moved: [
+        { id: "rt1", kind: "device", before: { x: 0, y: 0 }, after: { x: 40, y: 0 } },
+        // 座標を消した(自動で並べる)
+        { id: "sw1", kind: "device", before: { x: 0, y: 200 } },
+        // 自動で並べていた機器に、座標を書いた
+        { id: "auto", kind: "device", after: { x: 100, y: 300 } },
+        // ブリッジ名の書き方が違っても、同じ箱
+        { id: "pve1:VMBR0", kind: "bridge", before: { x: 10, y: 10 }, after: { x: 10, y: 50 } },
+      ],
+      labels: 1,
+      bends: 1,
+      jumps: 1,
+      routing: { before: "straight", after: "orthogonal" },
+    });
+    expect(layoutChangeCount(layout)).toBe(4 + 3 + 1);
+    // 名前を変えて動かした機器は、今の ID
+    const renamedBefore =
+      "constella: 1\ndevices:\n  a: { model: generic-server-2, vmid: 101 }\nlayout:\n  a: { x: 0, y: 0 }\n";
+    const renamedAfter =
+      "constella: 1\ndevices:\n  b: { model: generic-server-2, vmid: 101 }\nlayout:\n  b: { x: 9, y: 0 }\n";
+    expect(diffYaml(renamedBefore, renamedAfter).layout.moved.map((m) => m.id)).toEqual(["b"]);
+  });
+
   it("結果は JSON にして戻しても同じ", () => {
     const after = base.replace("vlan: 10 }", "vlan: 20, extra: { a: [1, 2] } }");
     const diff = diffYaml(base, after);
@@ -1229,7 +1316,7 @@ layout:
         "[{ x: 1, y: 1 }, { x: 2, y: 2 }]",
         "[{ x: 2, y: 2 }, { x: 1, y: 1 }]",
       );
-      expect(diffYaml(before, reversed).otherSections).toEqual(["layout"]);
+      expect(diffYaml(before, reversed).layout.bends).toBe(1);
     });
   });
 });

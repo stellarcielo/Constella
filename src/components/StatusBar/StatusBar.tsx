@@ -2,6 +2,7 @@
 // 件数をクリックすると問題パネルを開け閉めする。差分は「差分」ボタンで出し入れする(SPEC 7.8)。
 
 import { documentName, gitDiffCommands } from "../../commands";
+import { layoutChangeCount } from "../../core";
 import { uiStore, useDiff, useTopology, useUi } from "../../store";
 import { useKeyBindings, withKey } from "../keyCommands";
 import { diffStatusView } from "./diffStatus";
@@ -21,12 +22,14 @@ export function StatusBar() {
   const baseline = useDiff((s) => s.baseline);
   const counts = useDiff((s) => s.counts);
   const otherSections = useDiff((s) => s.diff?.otherSections);
+  const positions = useDiff((s) => (s.diff ? layoutChangeCount(s.diff.layout) : 0));
   const yamlBroken = useTopology((s) => s.yamlErrors.length > 0);
   const noValidDiagram = useTopology((s) => s.base === undefined);
   const view = diffStatusView({
     enabled: diffEnabled,
     baseline,
     counts,
+    positions,
     otherSections,
     yamlBroken,
     noValidDiagram,

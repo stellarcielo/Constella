@@ -223,4 +223,33 @@ ${vnets}`;
       ["removed", "old", "", undefined, "note#1"],
     ]);
   });
+
+  it("位置の行は最後にまとめる: 動かした機器・箱は 1 つずつ(前の座標があれば矢印を出す)、ほかはまとめて 1 行", () => {
+    const b = load(
+      `${before}layout:\n  rt1: { x: 0, y: 0 }\n  pve1:vmbr0: { x: 5, y: 5 }\n  _labels:\n    rt1:Gi0/0: { along: 30, side: 4 }\n`,
+    );
+    const a = load(
+      `${after}layout:\n  rt1: { x: 40, y: 0 }\n  sw1: { x: 0, y: 200 }\n  pve1:vmbr0: { x: 5, y: 50 }\n  _routing: orthogonal\n  _labels:\n    rt1:Gi0/0: { along: 40, side: 4 }\n`,
+    );
+    const all = changeRows(diffTopologies(b, a), b, a, options());
+    const positions = all.filter((r) => r.what === "position");
+    expect(all.slice(-positions.length)).toEqual(positions);
+    expect(positions.map((r) => [r.name, r.summary, r.target, r.ghost])).toEqual([
+      ["rt1", "位置: (0, 0) → (40, 0)", { kind: "layout", id: "rt1" }, "move#rt1"],
+      ["sw1", "位置: 自動 → (0, 200)", { kind: "layout", id: "sw1" }, undefined],
+      [
+        "pve1 の vmbr0",
+        "位置: (5, 5) → (5, 50)",
+        { kind: "layout", id: "pve1:vmbr0" },
+        "move#pve1:vmbr0",
+      ],
+      ["IF 名ラベル", "1 か所の位置", undefined, undefined],
+      ["線の形", "まっすぐな線 → 直角の線", undefined, undefined],
+    ]);
+    // 箱はゲストと一緒に隠す
+    const hidden = changeRows(diffTopologies(b, a), b, a, options({ showGuests: false })).filter(
+      (r) => r.what === "position" && r.name === "pve1 の vmbr0",
+    );
+    expect(hidden[0]?.hidden).toBe(true);
+  });
 });

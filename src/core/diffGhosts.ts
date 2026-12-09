@@ -70,6 +70,8 @@ export const ghostLinkKey = (beforeIndex: number) => `link:${beforeIndex}`;
 export const ghostGroupKey = (beforeIndex: number) => `group#${beforeIndex}`;
 /** 消えたテキストのキー */
 export const ghostNoteKey = (beforeIndex: number) => `note#${beforeIndex}`;
+/** 動かした機器・箱の、前の位置のキー(一覧で選んだときだけ、前の位置と矢印を描く) */
+export const moveGhostKey = (id: string) => `move#${id}`;
 
 /** グループの名前(ID もラベルも無ければ「(ID なし)」) */
 export function groupName(group: { id: string; label?: string; kind?: Group["kind"] }): string {

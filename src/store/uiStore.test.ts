@@ -264,3 +264,15 @@ describe("uiStore: 問題パネルと変更の一覧(SPEC 7.8)", () => {
     expect(ui.getState()).toMatchObject({ changesOpen: false, problemsOpen: false });
   });
 });
+
+describe("uiStore: ゴーストの目立たせ(SPEC 7.8)", () => {
+  it("目立たせるたびに番号を進め(点滅をやり直すため)、消すと無くなる", () => {
+    const ui = createUiStore();
+    ui.getState().focusGhost("old1");
+    const first = ui.getState().ghostFocus;
+    ui.getState().focusGhost("old1");
+    expect(ui.getState().ghostFocus).toEqual({ key: "old1", id: (first?.id ?? 0) + 1 });
+    ui.getState().clearGhostFocus();
+    expect(ui.getState().ghostFocus).toBeUndefined();
+  });
+});

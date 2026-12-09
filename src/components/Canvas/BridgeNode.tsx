@@ -3,7 +3,14 @@
 // 幅は機器と同じにして、箱を真ん中に置く(線は箱の中心につなぐ)。
 
 import { Handle, type Node, type NodeProps, Position } from "@xyflow/react";
-import { DIFF_SYMBOLS, type NodeDiffMark, nodeDiffLines, type Severity } from "../../core";
+import {
+  DIFF_SYMBOLS,
+  MOVED_SYMBOL,
+  type MovedNode,
+  type NodeDiffMark,
+  nodeDiffLines,
+  type Severity,
+} from "../../core";
 import { useUi } from "../../store";
 
 export type BridgeNodeData = {
@@ -22,6 +29,8 @@ export type BridgeNodeData = {
   problem?: Severity;
   /** Git の差分表示の印(SPEC 7.8) */
   diff?: NodeDiffMark;
+  /** 動かした(Git の差分表示。前・今の座標) */
+  moved?: MovedNode;
 };
 
 export type BridgeNodeType = Node<BridgeNodeData, "bridge">;
@@ -44,13 +53,21 @@ export function BridgeNode({ data, selected }: NodeProps<BridgeNodeType>) {
   return (
     <div
       className={classes.filter(Boolean).join(" ")}
-      title={[...title, ...nodeDiffLines(data.diff, data.vnet ? "vnet" : "bridge")].join("\n")}
+      title={[
+        ...title,
+        ...nodeDiffLines(data.diff, data.vnet ? "vnet" : "bridge", { moved: data.moved }),
+      ].join("\n")}
     >
       <div className="bridge-node-box">
         {data.name}
         {data.diff && (
           <span className={`node-diff-badge ${data.diff.kind}`} aria-hidden="true">
             {DIFF_SYMBOLS[data.diff.kind]}
+          </span>
+        )}
+        {data.moved && (
+          <span className="node-move-badge" aria-hidden="true">
+            {MOVED_SYMBOL}
           </span>
         )}
         {data.vnet ? (

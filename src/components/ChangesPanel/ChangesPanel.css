@@ -47,6 +47,10 @@
   color: var(--text-muted);
 }
 
+.change-symbol.change-moved {
+  color: var(--diff-moved);
+}
+
 .change-what {
   flex: none;
   color: var(--text-muted);

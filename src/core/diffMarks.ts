@@ -11,6 +11,7 @@ import {
   diffRenames,
   type FieldChange,
   type InterfaceDiff,
+  type MovedNode,
   renamedNodeId,
   type TopologyDiff,
 } from "./diff";
@@ -50,6 +51,8 @@ export interface DiffMarks {
   groups: ReadonlyMap<string, GroupDiffMark>;
   /** 今の版の Note.uid(その図の中だけで使える) → 印 */
   notes: ReadonlyMap<string, GroupDiffMark>;
+  /** 動かした機器・箱(今の版のノードの ID → 前・今の座標)。変わった印とは別に付ける */
+  moved: ReadonlyMap<string, MovedNode>;
 }
 
 const ADDED: NodeDiffMark = Object.freeze({ kind: "added", fields: [], interfaces: [] });
@@ -149,7 +152,8 @@ export function diffMarks(diff: TopologyDiff, before: Topology, after: Topology)
     const note = after.notes[n.after];
     if (note) notes.set(note.uid, { kind: n.kind, fields: n.fields });
   }
-  return { nodes, links, groups, notes };
+  const moved = new Map(diff.layout.moved.map((m) => [m.id, m]));
+  return { nodes, links, groups, notes, moved };
 }
 
 /**

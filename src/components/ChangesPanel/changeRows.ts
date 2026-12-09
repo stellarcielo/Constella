@@ -11,6 +11,10 @@ import {
   ghostGroupKey,
   ghostLinkKey,
   ghostNoteKey,
+  moveGhostKey,
+  movedText,
+  parseBridgeKey,
+  type Routing,
   type GroupKind,
   groupKindFilter,
   groupName,
@@ -45,7 +49,8 @@ export interface ChangeRow {
   ghost?: string;
 }
 
-export type ChangeWhat = "device" | "link" | "group" | "meta" | "zone" | "vnet" | "note";
+export type ChangeWhat =
+  "device" | "link" | "group" | "meta" | "zone" | "vnet" | "note" | "position";
 
 /** 行の種類の名前 */
 export const CHANGE_WHAT_LABELS: Record<ChangeWhat, string> = {
@@ -56,6 +61,12 @@ export const CHANGE_WHAT_LABELS: Record<ChangeWhat, string> = {
   zone: "ゾーン",
   vnet: "VNet",
   note: "テキスト",
+  position: "位置",
+};
+
+const ROUTING_LABELS: Record<Routing, string> = {
+  straight: "まっすぐな線",
+  orthogonal: "直角の線",
 };
 
 /** テキストの行の名前(最初の行。長ければ切る) */
@@ -218,6 +229,47 @@ export function changeRows(
         ghost: kind === "removed" ? ghostNoteKey(index) : undefined,
       });
     }
+  }
+  rows.push(...positionRows(diff, after, options));
+  return rows;
+}
+
+/**
+ * 位置の行(件数には入れず、最後にまとめる)。動かした機器・箱は 1 つずつ、ラベル・曲げた線・飛び先表示・線の形は
+ * まとめて 1 行ずつ。前と今の両方に座標のある機器・箱は、クリックで前の位置と矢印を出す
+ */
+function positionRows(diff: TopologyDiff, after: Topology, options: ChangeRowOptions): ChangeRow[] {
+  const { layout } = diff;
+  const rows: ChangeRow[] = layout.moved.map((m) => {
+    const box = parseBridgeKey(m.id);
+    const text = movedText(m);
+    return {
+      key: `position:${m.id}`,
+      kind: "changed",
+      what: "position",
+      name: box ? `${box.host} の ${box.bridge}` : m.id,
+      summary: text,
+      details: [text],
+      hidden: box ? !options.showGuests : hiddenDevice(after, m.id, options),
+      target: { kind: "layout", id: m.id },
+      ghost: m.before && m.after ? moveGhostKey(m.id) : undefined,
+    };
+  });
+  const group = (key: string, name: string, summary: string): ChangeRow => ({
+    key: `position:${key}`,
+    kind: "changed",
+    what: "position",
+    name,
+    summary,
+    details: [],
+    hidden: false,
+  });
+  if (layout.labels > 0) rows.push(group("labels", "IF 名ラベル", `${layout.labels} か所の位置`));
+  if (layout.bends > 0) rows.push(group("bends", "曲げた線", `${layout.bends} 本の形`));
+  if (layout.jumps > 0) rows.push(group("jumps", "飛び先表示", `${layout.jumps} 本`));
+  if (layout.routing) {
+    const { before, after: now } = layout.routing;
+    rows.push(group("routing", "線の形", `${ROUTING_LABELS[before]} → ${ROUTING_LABELS[now]}`));
   }
   return rows;
 }

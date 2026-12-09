@@ -8,10 +8,11 @@
 //   前と今に 1 本ずつだけある同じリンクID どうしで対応させる。
 // - グループは ID(ID を変えたものは、種類とメンバーかラベル)で対応させる。
 // - SDN のゾーン・VNet は ID で対応させる。テキストは、文字と位置で対応させる。
-// - 位置などは、変わったかどうかだけを調べる(otherSections)。
+// - 位置は、前と今の両方にある機器・箱を比べる(件数には入れない)。
+// - 知らない項目などは、変わったかどうかだけを調べる(otherSections)。
 // - 結果はそのまま JSON にできる形(Map やメモリ上の uid は入れない)。
 
-import { bridgeKey, isBridgeEndpoint, parseBridgeKey } from "./bridges";
+import { allBridges, bridgeKey, isBridgeEndpoint, parseBridgeKey } from "./bridges";
 import { checkDeviceId, renameDevice } from "./edit";
 import { parseBendKey } from "./bendKeys";
 import { bendKeyNorm } from "./bends";
@@ -19,7 +20,7 @@ import { ifNameKey } from "./ifname";
 import { labelKeyNorm } from "./labelLayout";
 import { parseTopology } from "./parse";
 import { allowsManyLinks, portTypeOf } from "./ports";
-import { endpointToString, resolveRole } from "./topology";
+import { endpointToString, parseEndpoint, resolveRole } from "./topology";
 import type {
   Device,
   Endpoint,
@@ -32,6 +33,7 @@ import type {
   Note,
   ModelCatalog,
   Position,
+  Routing,
   SdnVnet,
   SdnZone,
   Topology,
@@ -126,10 +128,34 @@ export interface NoteDiff {
   fields: FieldChange[];
 }
 
+/** 動かした機器・箱 */
+export interface MovedNode {
+  /** 今の版のノードの ID(機器 ID か箱の ID) */
+  id: string;
+  kind: "device" | "bridge";
+  /** 前の版の座標(書いていなければ無い = 自動で並べていた) */
+  before?: Position;
+  /** 今の版の座標(書いていなければ無い) */
+  after?: Position;
+}
+
+/** 位置の差分(件数には入れない)。どれも、前と今の両方にある機器・箱のものだけ */
+export interface LayoutDiff {
+  moved: MovedNode[];
+  /** 位置の変わった IF 名ラベルの数 */
+  labels: number;
+  /** 形の変わった曲げた線の数 */
+  bends: number;
+  /** 飛び先表示を始めた・やめた・札を動かした線の数 */
+  jumps: number;
+  /** 線の形の変更 */
+  routing?: { before: Routing; after: Routing };
+}
+
 /**
  * 一覧に出すもののほかに、変わったかどうかだけを調べる節(sdn は、ゾーン・VNet のほかの、sdn の知らない項目)
  */
-export const OTHER_SECTIONS = ["sdn", "layout", "extra"] as const;
+export const OTHER_SECTIONS = ["sdn", "extra"] as const;
 export type OtherSection = (typeof OTHER_SECTIONS)[number];
 
 export interface TopologyDiff {
@@ -142,6 +168,8 @@ export interface TopologyDiff {
   sdn: SdnDiff[];
   /** 図に置くテキスト */
   notes: NoteDiff[];
+  /** 位置(件数には入れない) */
+  layout: LayoutDiff;
   /** 変わった、一覧に出すもののほかの節(OTHER_SECTIONS の順) */
   otherSections: OtherSection[];
 }
@@ -1077,6 +1105,113 @@ function diffNotes(before: Topology, after: Topology): NoteDiff[] {
 }
 
 // ---------------------------------------------------------------------------
+// 位置
+// ---------------------------------------------------------------------------
+
+const samePosition = (a: Position | undefined, b: Position | undefined) =>
+  a?.x === b?.x && a?.y === b?.y;
+const copyPosition = (p: Position): Position => ({ x: p.x, y: p.y });
+
+/** キーをならした Map で、値の違うキーの数(keep で選んだキーだけ) */
+function countChanged<V>(
+  before: ReadonlyMap<string, V>,
+  after: ReadonlyMap<string, V>,
+  norm: (key: string, value: V) => [string, unknown],
+  keep: (key: string) => boolean,
+): number {
+  const entries = (map: ReadonlyMap<string, V>) =>
+    new Map(
+      [...map]
+        .filter(([key]) => keep(key))
+        .map(([key, value]) => {
+          const [k, v] = norm(key, value);
+          return [k, stableJson(v)] as const;
+        }),
+    );
+  const b = entries(before);
+  const a = entries(after);
+  return [...new Set([...b.keys(), ...a.keys()])].filter((key) => b.get(key) !== a.get(key)).length;
+}
+
+/**
+ * 位置の差分(SPEC 7.8)。before は名前の変更を当てた前の版。前と今の両方にある機器・箱だけを比べる
+ * (増えた・消えた機器の座標や、その機器のラベル・曲げた点は、機器の増減と一緒なので数えない)
+ */
+function diffLayout(before: Topology, after: Topology): LayoutDiff {
+  const common = (device: string) => before.devices.has(device) && after.devices.has(device);
+  /** 両方の版にある機器か、その機器の箱 */
+  const live = (node: string) => common(parseBridgeKey(node)?.host ?? node);
+
+  const moved: MovedNode[] = [];
+  const push = (id: string, kind: MovedNode["kind"], b?: Position, a?: Position) => {
+    if (samePosition(b, a)) return;
+    moved.push({
+      id,
+      kind,
+      ...(b && { before: copyPosition(b) }),
+      ...(a && { after: copyPosition(a) }),
+    });
+  };
+  for (const id of after.devices.keys()) {
+    if (before.devices.has(id)) push(id, "device", before.layout.get(id), after.layout.get(id));
+  }
+  // 箱は、両方の版にある箱だけ(ブリッジ名の書き方はならす)
+  const normalized = (t: Topology) =>
+    new Map([...t.layout].map(([key, position]) => [layoutKeyNorm(key), position]));
+  const beforeLayout = normalized(before);
+  const afterLayout = normalized(after);
+  const beforeBoxes = new Set(allBridges(before).map((box) => layoutKeyNorm(box.key)));
+  for (const box of allBridges(after)) {
+    const key = layoutKeyNorm(box.key);
+    if (beforeBoxes.has(key)) push(box.key, "bridge", beforeLayout.get(key), afterLayout.get(key));
+  }
+
+  const labelLive = (key: string) => {
+    const ep = parseEndpoint(key);
+    return ep ? common(ep.device) : true;
+  };
+  const pairLive = (key: string) => {
+    const nodes = parseBendKey(key);
+    return nodes ? nodes.every(live) : true;
+  };
+  return {
+    moved,
+    labels: countChanged(
+      before.labelLayout,
+      after.labelLayout,
+      (key, value) => [labelKeyNorm(key), value],
+      labelLive,
+    ),
+    bends: countChanged(
+      before.bends,
+      after.bends,
+      (key, points) => [bendKeyNorm(key), bendPointsNorm(key, points)],
+      pairLive,
+    ),
+    jumps: countChanged(
+      before.jumps,
+      after.jumps,
+      (key, tags) => [
+        bendKeyNorm(key),
+        Object.entries(tags)
+          .map(([node, position]) => [layoutKeyNorm(node), position] as const)
+          .sort(([a], [b]) => byText(a, b)),
+      ],
+      pairLive,
+    ),
+    ...(before.routing !== after.routing && {
+      routing: { before: before.routing, after: after.routing },
+    }),
+  };
+}
+
+/** 位置の変更の数(一覧の位置の行の数: 動かした機器・箱と、ラベル・曲げた線・飛び先表示・線の形の行) */
+export function layoutChangeCount(layout: LayoutDiff): number {
+  const groups = [layout.labels, layout.bends, layout.jumps].filter((n) => n > 0).length;
+  return layout.moved.length + groups + (layout.routing ? 1 : 0);
+}
+
+// ---------------------------------------------------------------------------
 // 機器・リンクのほかの節(変わったかどうかだけ)
 // ---------------------------------------------------------------------------
 
@@ -1102,30 +1237,9 @@ function bendPointsNorm(key: string, points: readonly Position[]): readonly Posi
   return flip ? [...points].reverse() : points;
 }
 
-/** Map を、キーをならして並べ替えたエントリーにする */
-function normalizedEntries<V>(map: ReadonlyMap<string, V>, norm: (key: string) => string) {
-  return [...map]
-    .map(([key, value]) => [norm(key), value] as const)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
 const SECTION_SNAPSHOTS: Record<OtherSection, (t: Topology) => unknown> = {
   // ゾーン・VNet は一覧に出すので、ここでは sdn の知らない項目だけ
   sdn: (t) => t.sdn.extra,
-  layout: (t) => ({
-    positions: normalizedEntries(t.layout, layoutKeyNorm),
-    labels: normalizedEntries(t.labelLayout, labelKeyNorm),
-    bends: [...t.bends]
-      .map(([key, points]) => [bendKeyNorm(key), bendPointsNorm(key, points)] as const)
-      .sort(([a], [b]) => byText(a, b)),
-    jumps: normalizedEntries(t.jumps, bendKeyNorm).map(([key, tags]) => [
-      key,
-      Object.entries(tags)
-        .map(([node, position]) => [layoutKeyNorm(node), position] as const)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-    ]),
-    routing: t.routing,
-  }),
   extra: (t) => t.extra,
 };
 
@@ -1161,6 +1275,7 @@ export function diffTopologies(
     meta: compareFields(base.meta, after.meta, META_FIELDS),
     sdn: diffSdn(base, after),
     notes: diffNotes(base, after),
+    layout: diffLayout(base, after),
     otherSections: diffOtherSections(base, after),
   };
 }

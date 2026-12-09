@@ -679,6 +679,7 @@ function buildNodes(
         ipLines: deviceIpLines(device, ipText(device.id)),
         problem: problems.get(device.id),
         diff: marks?.nodes.get(device.id),
+        moved: marks?.moved.get(device.id),
       },
     };
   });
@@ -705,6 +706,7 @@ function buildNodes(
           vnet: { zone: t.sdn.vnets.get(bridge)?.zone, tag: vnetTagText(t, bridge) },
           problem: worse(problems.get(key), vnetProblems.get(bridge)),
           diff: marks?.nodes.get(key),
+          moved: marks?.moved.get(key),
         },
       };
     }
@@ -719,6 +721,7 @@ function buildNodes(
         ip: device ? bridgeIpLines(device, bridge, ipText(host)) : [],
         problem: problems.get(key),
         diff: marks?.nodes.get(key),
+        moved: marks?.moved.get(key),
       },
     };
   });

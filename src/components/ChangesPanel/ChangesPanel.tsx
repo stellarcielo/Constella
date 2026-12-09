@@ -13,7 +13,9 @@ import {
   type IssueTarget,
   lineColumn,
   type TopologyDiff,
+  layoutChangeCount,
   locateTarget,
+  MOVED_SYMBOL,
   otherChangesMessage,
   parseBridgeKey,
 } from "../../core";
@@ -111,6 +113,7 @@ export function ChangesPanel() {
     [baseline, diff, forTopology, catalog, showGuests, showGroups, groupKinds, ifName],
   );
   const counts = diff ? diffCounts(diff) : undefined;
+  const positions = diff ? layoutChangeCount(diff.layout) : 0;
   // ゴーストの位置(消えた行から移る先と、同じ位置に増えた機器)。今の図の位置はストアから読む
   const scene = useMemo(() => {
     if (baseline.status !== "ready" || !diff || forTopology !== topology) return undefined;
@@ -150,6 +153,7 @@ export function ChangesPanel() {
         <h2>変更</h2>
         <span className="problems-counts changes-base" title={header}>
           {counts && `増えた ${counts.added}・消えた ${counts.removed}・変わった ${counts.changed}`}
+          {positions > 0 && `・位置 ${positions}`}
           {counts && header && "　"}
           {header}
         </span>
@@ -254,9 +258,18 @@ function ChangesBody({
         const near = row.ghost === undefined ? undefined : nearAdded.get(row.ghost);
         const content = (
           <>
-            <span className={`change-symbol change-${row.kind}`} aria-label={KIND_LABELS[row.kind]}>
-              {DIFF_SYMBOLS[row.kind]}
-            </span>
+            {row.what === "position" ? (
+              <span className="change-symbol change-moved" aria-label="位置">
+                {MOVED_SYMBOL}
+              </span>
+            ) : (
+              <span
+                className={`change-symbol change-${row.kind}`}
+                aria-label={KIND_LABELS[row.kind]}
+              >
+                {DIFF_SYMBOLS[row.kind]}
+              </span>
+            )}
             <span className="change-what">{CHANGE_WHAT_LABELS[row.what]}</span>
             <span className="change-name">{row.name}</span>
             {row.summary && <span className="change-summary">{row.summary}</span>}
@@ -265,7 +278,9 @@ function ChangesBody({
           </>
         );
         const title = [
-          `${KIND_LABELS[row.kind]}${CHANGE_WHAT_LABELS[row.what]}: ${row.name}`,
+          row.what === "position"
+            ? `位置: ${row.name}`
+            : `${KIND_LABELS[row.kind]}${CHANGE_WHAT_LABELS[row.what]}: ${row.name}`,
           ...row.details,
         ].join("\n");
         const { target, ghost } = row;
@@ -275,8 +290,14 @@ function ChangesBody({
               <button
                 type="button"
                 className={`problem change change-${row.kind}`}
-                title={title}
-                onClick={() => select(target)}
+                title={ghost ? `${title}\nクリックで選び、前の位置(薄い破線)から矢印を出す` : title}
+                onClick={() => {
+                  select(target);
+                  // 動かした機器・箱は、前の位置と矢印も出す(表示は今の位置に合わせる)。ほかの行では消す
+                  const ui = uiStore.getState();
+                  if (ghost) ui.focusGhost(ghost);
+                  else ui.clearGhostFocus();
+                }}
               >
                 {content}
               </button>

@@ -287,6 +287,18 @@ sdn:
     ]);
   });
 
+  it("動かした機器は、変わった印とは別に moved に入れる", () => {
+    const before = `${base}layout:\n  rt1: { x: 0, y: 0 }\n`;
+    const { marks } = marksOf(before, `${base}layout:\n  rt1: { x: 30, y: 0 }\n`);
+    expect(marks.nodes.size).toBe(0);
+    expect(marks.moved.get("rt1")).toEqual({
+      id: "rt1",
+      kind: "device",
+      before: { x: 0, y: 0 },
+      after: { x: 30, y: 0 },
+    });
+  });
+
   it("空の図と比べると、すべての機器・箱・線が増えた", () => {
     const after = load(base);
     const marks = diffMarks(

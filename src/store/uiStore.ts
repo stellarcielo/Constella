@@ -154,6 +154,8 @@ export interface UiState {
   setChangesOpen(open: boolean): void;
   /** ゴースト(消えたもの)を目立たせる(SPEC 7.8) */
   focusGhost(key: string): void;
+  /** ゴーストの目立たせ(と、動かした機器の前の位置と矢印)を消す */
+  clearGhostFocus(): void;
   jumpToYaml(range: SourceRange): void;
   openContextMenu(menu: ContextMenuState): void;
   closeContextMenu(): void;
@@ -269,6 +271,10 @@ export function createUiStore(storage?: ViewStorage) {
 
     setChangesOpen(changesOpen) {
       set(changesOpen ? { changesOpen, problemsOpen: false } : { changesOpen });
+    },
+
+    clearGhostFocus() {
+      if (get().ghostFocus) set({ ghostFocus: undefined });
     },
 
     focusGhost(key) {

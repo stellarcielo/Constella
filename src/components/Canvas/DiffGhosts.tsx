@@ -11,9 +11,12 @@ import {
   diffGhosts,
   diffRenames,
   groupKindFilter,
+  moveGhostKey,
+  MOVED_SYMBOL,
   NOTE_LINE_HEIGHT,
   NOTE_PADDING,
   type Position,
+  resolveLabel,
 } from "../../core";
 import { marksFor, useDiff, useTopology, useUi } from "../../store";
 import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH } from "./DeviceNode";
@@ -48,9 +51,19 @@ export function DiffGhosts() {
     [baseline, diff, forTopology, topology, catalog],
   );
   if (!ghosts || !diff || baseline.status !== "ready") return null;
+  // 一覧で選んだ、動かした機器・箱(前の位置と矢印を描く)
+  const move = diff.layout.moved.find(
+    (m) => m.before && m.after && focus?.key === moveGhostKey(m.id),
+  );
   const count =
     ghosts.nodes.length + ghosts.links.length + ghosts.groups.length + ghosts.notes.length;
-  if (count === 0) return null;
+  if (count === 0 && !move) return null;
+
+  /** 機器の名前(label か ID)。箱はブリッジの名前 */
+  const nodeLabel = (id: string) => {
+    const device = topology.devices.get(id);
+    return device ? resolveLabel(device) : (id.split(":").pop() ?? id);
+  };
 
   // 今のノードの位置(ドラッグ中も含む)
   const liveNodes = new Map<string, LiveNode>();
@@ -91,6 +104,19 @@ export function DiffGhosts() {
   return (
     <ViewportPortal>
       <svg className="diff-ghosts" aria-hidden="true">
+        <defs>
+          <marker
+            id="diff-move-arrowhead"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="7"
+            markerHeight="7"
+            orient="auto-start-reverse"
+          >
+            <path className="diff-move-arrowhead" d="M0,0 L10,5 L0,10 z" />
+          </marker>
+        </defs>
         {scene.groups.map((group) => (
           <GhostFrame key={keyOf(group.key)} group={group} focused={focused(group.key)} />
         ))}
@@ -114,6 +140,15 @@ export function DiffGhosts() {
           .map((node) => (
             <GhostNode key={keyOf(node.id)} node={node} focused={focused(node.id)} />
           ))}
+        {move?.before && liveNodes.get(move.id) && !liveNodes.get(move.id)?.hidden && (
+          <MoveGhost
+            key={keyOf(moveGhostKey(move.id))}
+            kind={move.kind}
+            label={nodeLabel(move.id)}
+            from={move.before}
+            to={liveNodes.get(move.id)?.center ?? move.before}
+          />
+        )}
       </svg>
     </ViewportPortal>
   );
@@ -132,6 +167,71 @@ function GhostFrame({ group, focused }: { group: SceneGroup; focused: boolean })
         <rect x={x - 7} y={y - 7} width={14} height={14} rx={4} />
         <text x={x} y={y + 4}>
           {DIFF_SYMBOLS.removed}
+        </text>
+      </g>
+    </g>
+  );
+}
+
+/** 矢印を描かない近さ(前の位置が今の位置とほとんど重なるとき) */
+const MOVE_MIN_DISTANCE = 20;
+/** 矢印の先を、今の機器・箱の中心から手前で止める長さ */
+const MOVE_ARROW_GAP = 30;
+
+/** 動かした機器・箱の前の位置(薄い破線の箱と名前と「↗」)と、今の位置への矢印 */
+function MoveGhost({
+  kind,
+  label,
+  from,
+  to,
+}: {
+  kind: "device" | "bridge";
+  label: string;
+  from: Position;
+  to: Position;
+}) {
+  const device = kind === "device";
+  const box = device
+    ? {
+        x: from.x + (DEVICE_NODE_WIDTH - DEVICE_ICON_BOX) / 2,
+        y: from.y,
+        width: DEVICE_ICON_BOX,
+        height: DEVICE_ICON_BOX,
+        rx: 12,
+      }
+    : { x: from.x + (DEVICE_NODE_WIDTH - BRIDGE_BOX.width) / 2, y: from.y, ...BRIDGE_BOX, rx: 6 };
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const dx = to.x - start.x;
+  const dy = to.y - start.y;
+  const length = Math.hypot(dx, dy);
+  const end =
+    length > MOVE_ARROW_GAP
+      ? { x: to.x - (dx / length) * MOVE_ARROW_GAP, y: to.y - (dy / length) * MOVE_ARROW_GAP }
+      : to;
+  return (
+    <g className="diff-ghost diff-ghost-move focused">
+      <rect className="diff-ghost-box" {...box} />
+      <text
+        className="diff-ghost-label diff-ghost-move-label"
+        x={from.x + DEVICE_NODE_WIDTH / 2}
+        y={device ? from.y + DEVICE_ICON_BOX + 16 : from.y + BRIDGE_BOX.height / 2 + 4}
+      >
+        {label}
+      </text>
+      {length >= MOVE_MIN_DISTANCE && (
+        <line
+          className="diff-move-arrow"
+          x1={start.x}
+          y1={start.y}
+          x2={end.x}
+          y2={end.y}
+          markerEnd="url(#diff-move-arrowhead)"
+        />
+      )}
+      <g className="diff-move-badge">
+        <rect x={box.x - 9} y={box.y + box.height - 8} width={14} height={14} rx={4} />
+        <text x={box.x - 2} y={box.y + box.height + 3}>
+          {MOVED_SYMBOL}
         </text>
       </g>
     </g>

@@ -9,6 +9,8 @@ import {
   nodeDiffLines,
   type Role,
   type Severity,
+  MOVED_SYMBOL,
+  type MovedNode,
 } from "../../core";
 import { ModelIcon } from "../../icons/ModelIcon";
 import { GUEST_LABELS } from "../../icons/roles";
@@ -32,6 +34,8 @@ export type DeviceNodeData = {
   problem?: Severity;
   /** Git の差分表示の印(SPEC 7.8) */
   diff?: NodeDiffMark;
+  /** 動かした(Git の差分表示。前・今の座標) */
+  moved?: MovedNode;
 };
 
 export type DeviceNodeType = Node<DeviceNodeData, "device">;
@@ -54,7 +58,10 @@ function tooltip(id: string, data: DeviceNodeData, longIfNames: boolean): string
   }
   if (data.vmid !== undefined) lines.push(`VMID ${data.vmid}`);
   lines.push(
-    ...nodeDiffLines(data.diff, "device", { ifName: longIfNames ? expandIfName : undefined }),
+    ...nodeDiffLines(data.diff, "device", {
+      ifName: longIfNames ? expandIfName : undefined,
+      moved: data.moved,
+    }),
   );
   return lines.join("\n");
 }
@@ -76,6 +83,11 @@ export function DeviceNode({ id, data, selected }: NodeProps<DeviceNodeType>) {
         {data.diff && (
           <span className={`node-diff-badge ${data.diff.kind}`} aria-hidden="true">
             {DIFF_SYMBOLS[data.diff.kind]}
+          </span>
+        )}
+        {data.moved && (
+          <span className="node-move-badge" aria-hidden="true">
+            {MOVED_SYMBOL}
           </span>
         )}
       </div>

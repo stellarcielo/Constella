@@ -57,30 +57,39 @@ describe("ステータスバーの差分(SPEC 7.8)", () => {
     });
     expect(view?.title.split("\n")).toEqual([
       "前のコミットと比べています: a1b2c3d 2026-12-05 14:03 機器を足す",
-      "増えた 2・消えた 1・変わった 3(機器・リンク・グループ・図の情報)",
+      "増えた 2・消えた 1・変わった 3",
     ]);
   });
 
   it("変更が無ければ「変更なし」。ほかの節だけが変わったら、その知らせを出す(Q2)", () => {
     expect(diffStatusView(input({}))).toMatchObject({ tone: "same", text: "変更なし" });
-    const other = diffStatusView(input({ otherSections: ["layout"] }));
+    const other = diffStatusView(input({ otherSections: ["extra"] }));
     expect(other).toMatchObject({
       tone: "other",
-      text: "一覧のほかにも変更があります(位置)",
+      text: "一覧のほかにも変更があります(そのほかの項目)",
     });
     expect(other?.title.split("\n")).toEqual([
       "前のコミットと比べています: a1b2c3d 2026-12-05 14:03 機器を足す",
-      "機器・リンク・グループ・図の情報に変更はありません",
-      "一覧のほかにも変更があります(位置)",
+      "一覧に出すものの増減・変更はありません",
+      "一覧のほかにも変更があります(そのほかの項目)",
     ]);
-    const all = diffStatusView(input({ otherSections: ["sdn", "layout", "extra"] }));
-    expect(all?.title).toContain("一覧のほかにも変更があります(SDN・位置・そのほかの項目)");
+    const all = diffStatusView(input({ otherSections: ["sdn", "extra"] }));
+    expect(all?.title).toContain("一覧のほかにも変更があります(SDN・そのほかの項目)");
     // 件数があれば、ほかの変更はツールチップだけ
     const both = diffStatusView(
-      input({ counts: { added: 1, removed: 0, changed: 0 }, otherSections: ["layout"] }),
+      input({ counts: { added: 1, removed: 0, changed: 0 }, otherSections: ["extra"] }),
     );
     expect(both?.text).toBe("＋1");
-    expect(both?.title).toContain("一覧のほかにも変更があります(位置)");
+    expect(both?.title).toContain("一覧のほかにも変更があります(そのほかの項目)");
+    // 位置だけが変わったら「位置 N」。件数があれば、位置はツールチップだけ(件数には入れない)
+    const moved = diffStatusView(input({ positions: 3 }));
+    expect(moved).toMatchObject({ tone: "other", text: "位置 3" });
+    expect(moved?.title).toContain("位置の変更 3(件数には入れていません)");
+    const withCounts = diffStatusView(
+      input({ counts: { added: 0, removed: 0, changed: 1 }, positions: 2 }),
+    );
+    expect(withCounts?.text).toBe("～1");
+    expect(withCounts?.title).toContain("位置の変更 2(件数には入れていません)");
   });
 
   it("構文エラーの間はツールチップで知らせ(Q5)、正しく読めた図が無ければ件数を出さない(Q1)", () => {

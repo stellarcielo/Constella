@@ -22,6 +22,8 @@ export interface DiffStatusInput {
   enabled: boolean;
   baseline: DiffBaseline;
   counts?: DiffCounts;
+  /** 位置の変更の数(件数には入れない。layoutChangeCount) */
+  positions?: number;
   otherSections?: readonly OtherSection[];
   /** YAML に構文エラーがある(最後に正しく読めた図と比べている) */
   yamlBroken: boolean;
@@ -68,7 +70,15 @@ function issueLines(baseline: Extract<DiffBaseline, { status: "invalid" }>): str
 
 /** ステータスバーに出すもの。オフなら undefined(押していない「差分」ボタンだけを出す) */
 export function diffStatusView(input: DiffStatusInput): DiffStatusView | undefined {
-  const { enabled, baseline, counts, otherSections = [], yamlBroken, noValidDiagram } = input;
+  const {
+    enabled,
+    baseline,
+    counts,
+    positions = 0,
+    otherSections = [],
+    yamlBroken,
+    noValidDiagram,
+  } = input;
   if (!enabled) return undefined;
   switch (baseline.status) {
     case "idle":
@@ -117,17 +127,19 @@ export function diffStatusView(input: DiffStatusInput): DiffStatusView | undefin
       }
       const total = counts.added + counts.removed + counts.changed;
       const other = otherSections.length > 0 ? otherChangesMessage(otherSections) : undefined;
+      const moved = positions > 0 ? `位置 ${positions}` : undefined;
       const view: Omit<DiffStatusView, "title"> =
         total > 0
           ? { tone: "counts", text: formatDiffCounts(counts), spoken: spokenCounts(counts) }
-          : other
-            ? { tone: "other", text: other, spoken: other }
-            : { tone: "same", text: "変更なし", spoken: "変更なし" };
+          : moved
+            ? { tone: "other", text: moved, spoken: `位置の変更 ${positions}` }
+            : other
+              ? { tone: "other", text: other, spoken: other }
+              : { tone: "same", text: "変更なし", spoken: "変更なし" };
       const title = [
         base,
-        total > 0
-          ? `${spokenCounts(counts)}(機器・リンク・グループ・図の情報)`
-          : "機器・リンク・グループ・図の情報に変更はありません",
+        total > 0 ? spokenCounts(counts) : "一覧に出すものの増減・変更はありません",
+        ...(moved ? [`位置の変更 ${positions}(件数には入れていません)`] : []),
         // 「…」で切れたときのために、ほかの節の変更はいつもツールチップに出す
         ...(other ? [other] : []),
         ...(yamlBroken ? [YAML_BROKEN_NOTE] : []),

@@ -5,6 +5,7 @@ import {
   type DiffValue,
   type FieldChange,
   type InterfaceDiff,
+  type MovedNode,
   OTHER_SECTIONS,
   type OtherSection,
 } from "./diff";
@@ -17,10 +18,12 @@ export const DIFF_SYMBOLS = {
   changed: "～",
 } as const satisfies Record<DiffKind, string>;
 
+/** 動かした機器・箱の記号(増えた・消えた・変わったとは別) */
+export const MOVED_SYMBOL = "↗";
+
 /** 一覧に出すもののほかに、変わったかどうかだけを調べる節の名前 */
 export const OTHER_SECTION_LABELS = {
   sdn: "SDN",
-  layout: "位置",
   extra: "そのほかの項目",
 } as const satisfies Record<OtherSection, string>;
 
@@ -170,13 +173,24 @@ const ADDED_NODE_TEXTS: Record<DiffNodeWhat, string> = {
   vnet: "増えた VNet",
 };
 
-/** 機器・箱のツールチップに足す行(印が無ければ空) */
+/** 動かした機器・箱の行(「位置: (x, y) → (x, y)」) */
+export function movedText(moved: Pick<MovedNode, "before" | "after">): string {
+  return fieldChangeText({
+    field: "position",
+    aspect: "style",
+    ...(moved.before && { before: { ...moved.before } }),
+    ...(moved.after && { after: { ...moved.after } }),
+  });
+}
+
+/** 機器・箱のツールチップに足す行(印が無く、動かしてもいなければ空) */
 export function nodeDiffLines(
   mark: NodeDiffMark | undefined,
   what: DiffNodeWhat,
-  options: { ifName?: IfNameFormat } = {},
+  options: { ifName?: IfNameFormat; moved?: MovedNode } = {},
 ): string[] {
-  if (!mark) return [];
+  const moved = options.moved ? [movedText(options.moved)] : [];
+  if (!mark) return moved.length > 0 ? [DIFF_TOOLTIP_HEADER, ...moved] : [];
   const ifName = options.ifName ?? ((name: string) => name);
   if (mark.kind === "added") {
     return [
@@ -191,6 +205,7 @@ export function nodeDiffLines(
       ...(mark.zone?.fields.map((f) =>
         fieldChangeText(f, { prefix: `ゾーン ${mark.zone?.id ?? ""}` }),
       ) ?? []),
+      ...moved,
     ]),
   ];
 }

@@ -75,6 +75,23 @@
   background: var(--diff-changed);
 }
 
+/* 動かした機器・箱の印(Git の差分表示。SPEC 7.8)。左下に、変わった印とは別の見た目で重ねる */
+.node-move-badge {
+  position: absolute;
+  bottom: -6px;
+  left: -9px;
+  min-width: 10px;
+  padding: 0 2px;
+  border: 1px solid var(--diff-moved);
+  border-radius: 4px;
+  background: var(--label-bg);
+  color: var(--diff-moved);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+}
+
 /* ゲスト(VM・コンテナ)の印。アイコンの右上に重ねる(SPEC 7.3) */
 .device-guest-badge {
   position: absolute;
@@ -780,6 +797,37 @@
 .diff-ghost-badge text {
   fill: var(--bg);
   font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Segoe UI", sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  text-anchor: middle;
+}
+
+/* 動かした機器・箱の前の位置(一覧で選んだときだけ)と、今の位置への矢印 */
+.diff-ghost-move .diff-ghost-box {
+  stroke: var(--diff-moved);
+}
+
+.diff-ghost-move-label {
+  fill: var(--diff-moved);
+  text-decoration: none;
+}
+
+.diff-move-arrow {
+  stroke: var(--diff-moved);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.diff-move-arrowhead {
+  fill: var(--diff-moved);
+}
+
+.diff-move-badge rect {
+  fill: var(--diff-moved);
+}
+
+.diff-move-badge text {
+  fill: var(--bg);
   font-size: 10px;
   font-weight: 700;
   text-anchor: middle;

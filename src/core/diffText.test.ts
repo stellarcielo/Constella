@@ -18,9 +18,11 @@ describe("差分の文言(SPEC 7.8)", () => {
   });
 
   it("節の名前は OTHER_SECTIONS の順に「・」でつなぎ、知らせは SPEC 7.8 の文にする", () => {
-    expect(otherSectionNames(["layout", "sdn"])).toBe("SDN・位置");
-    expect(otherChangesMessage(["layout"])).toBe("一覧のほかにも変更があります(位置)");
-    expect(otherChangesMessage(["sdn", "layout"])).toBe("一覧のほかにも変更があります(SDN・位置)");
+    expect(otherSectionNames(["extra", "sdn"])).toBe("SDN・そのほかの項目");
+    expect(otherChangesMessage(["extra"])).toBe("一覧のほかにも変更があります(そのほかの項目)");
+    expect(otherChangesMessage(["sdn", "extra"])).toBe(
+      "一覧のほかにも変更があります(SDN・そのほかの項目)",
+    );
   });
 
   it("記号は全角のプラス・マイナス記号・全角のチルダ", () => {
@@ -203,5 +205,28 @@ describe("差分の文言(SPEC 7.8)", () => {
     expect(
       fieldChangeText({ field: "text", aspect: "annotation", before: "a\nb", after: "a" }),
     ).toBe("text: a↵b → a");
+  });
+
+  it("動かした機器・箱のツールチップ: 印が無ければ見出しと位置、変わった印があれば、その行のあとに位置", () => {
+    const moved = {
+      id: "rt1",
+      kind: "device" as const,
+      before: { x: 0, y: 0 },
+      after: { x: 40, y: 0 },
+    };
+    expect(nodeDiffLines(undefined, "device", { moved })).toEqual([
+      "前のコミットから:",
+      "位置: (0, 0) → (40, 0)",
+    ]);
+    const mark = {
+      kind: "changed" as const,
+      fields: [{ field: "label", aspect: "annotation" as const, before: "A", after: "B" }],
+      interfaces: [],
+    };
+    expect(nodeDiffLines(mark, "device", { moved: { ...moved, before: undefined } })).toEqual([
+      "前のコミットから:",
+      "label: A → B",
+      "位置: 自動 → (40, 0)",
+    ]);
   });
 });
