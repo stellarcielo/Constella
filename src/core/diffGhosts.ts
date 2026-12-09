@@ -4,7 +4,7 @@
 
 import { bendKey } from "./bendKeys";
 import { allBridges, bridgeKey, endpointNodeId, findBridge, resolveBridgeKey } from "./bridges";
-import type { TopologyDiff } from "./diff";
+import { diffRenames, renamedNodeId, type TopologyDiff } from "./diff";
 import { resolveGuest } from "./hosts";
 import { resolveLabel } from "./topology";
 import type { Link, ModelCatalog, Position, Topology } from "./types";
@@ -73,13 +73,15 @@ export function diffGhosts(
       continue;
     }
     if (d.kind !== "changed") continue;
-    // 消えたブリッジと、ブリッジでなくなった IF の箱
-    const was = before.devices.get(d.id);
+    // 消えたブリッジと、ブリッジでなくなった IF の箱。ID を変えた機器は、前の ID で引き、箱も前の ID で
+    // 作る(前の版の座標と線の端に合わせる)
+    const oldId = d.renamedFrom ?? d.id;
+    const was = before.devices.get(oldId);
     const now = after.devices.get(d.id);
     for (const i of d.interfaces) {
       const wasBridge = i.kind === "added" ? undefined : findBridge(was, i.name);
       if (wasBridge === undefined) continue;
-      if (i.kind === "removed" || findBridge(now, i.name) === undefined) addBox(d.id, wasBridge);
+      if (i.kind === "removed" || findBridge(now, i.name) === undefined) addBox(oldId, wasBridge);
     }
   }
   // 消えたホストの箱(ブリッジと、出していた VNet)
@@ -94,9 +96,14 @@ export function diffGhosts(
     const key = bendKey(endpointNodeId(after, link.a), endpointNodeId(after, link.b));
     if (key !== undefined) livePairs.add(key);
   }
-  /** 前の版のノードを、今の図のノード(あれば)かゴーストにする。どちらでもなければ undefined */
-  const endOf = (id: string): GhostEnd | undefined => {
-    if (nodes.has(id)) return { node: id, ghost: true };
+  /**
+   * 前の版のノードを、今の図のノード(あれば。ID を変えた機器は今の ID)かゴーストにする。
+   * どちらでもなければ undefined
+   */
+  const renames = diffRenames(diff);
+  const endOf = (oldId: string): GhostEnd | undefined => {
+    if (nodes.has(oldId)) return { node: oldId, ghost: true };
+    const id = renamedNodeId(oldId, renames);
     if (after.devices.has(id)) return { node: id, ghost: false };
     const box = resolveBridgeKey(after, id);
     return box === undefined ? undefined : { node: box, ghost: false };

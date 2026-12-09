@@ -181,4 +181,35 @@ describe("消えたもの(ゴースト。SPEC 7.8)", () => {
     const port = withOld.replace("a: rt1:Gi0/2, b: old1:eth1", "a: rt1:Gi0/3, b: old1:eth1");
     expect(ghostsOf(withOld, port).ghosts.links).toEqual([]);
   });
+
+  it("ID を変えた機器: ゴーストにしない。消えた線の端は今の ID、消えた箱は前の ID(前の座標に合わせる)", () => {
+    // pve1 → pve-a。vmbr1 をブリッジでなくし、vm1 を vmbr0 へつなぎ替える。rt1 → edge1(座標で見分ける)、
+    // rt1 ↔ sw1 の 2 本目を消す
+    // pve1 はラベルで見分ける(vm1 のつながりは、IF が vmbr1 から vmbr0 に変わるので手がかりにならない)
+    const labeled = base.replace(
+      "    model: generic-hypervisor-4\n",
+      "    model: generic-hypervisor-4\n    label: PVE\n",
+    );
+    const after = labeled
+      .split("pve1")
+      .join("pve-a")
+      .replace("      vmbr1: { type: bridge }\n", "      vmbr1: { description: spare }\n")
+      .replace("  - { a: vm1:net0, b: pve-a:vmbr1 }\n", "  - { a: vm1:net0, b: pve-a:vmbr0 }\n")
+      .split("rt1")
+      .join("edge1")
+      .replace("  - { a: edge1:Gi0/1, b: sw1:Gi0/2 }\n", "");
+    const { ghosts, before, after: now } = ghostsOf(labeled, after);
+    const diff = diffTopologies(before, now);
+    expect(
+      diff.devices.filter((d) => d.renamedFrom).map((d) => `${d.renamedFrom}>${d.id}`),
+    ).toEqual(["rt1>edge1", "pve1>pve-a"]);
+    expect(ghosts.nodes).toEqual([
+      { id: "pve1:vmbr1", kind: "bridge", label: "vmbr1", guest: true },
+    ]);
+    // vm1 の線はつなぎ替え(前の線は消えた箱へ)、rt1 ↔ sw1 の 2 本目は消えた線(端は今の edge1)
+    expect(ghosts.links.map((l) => [l.key, l.a, l.b, l.overlaps])).toEqual([
+      ["link:3", { node: "vm1", ghost: false }, { node: "pve1:vmbr1", ghost: true }, false],
+      ["link:1", { node: "edge1", ghost: false }, { node: "sw1", ghost: false }, true],
+    ]);
+  });
 });

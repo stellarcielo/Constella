@@ -8,14 +8,15 @@
 // - グループ・SDN・テキスト・meta・位置などは、変わったかどうかだけを調べる(otherSections)。
 // - 結果はそのまま JSON にできる形(Map やメモリ上の uid は入れない)。
 
-import { isBridgeEndpoint, parseBridgeKey } from "./bridges";
+import { bridgeKey, isBridgeEndpoint, parseBridgeKey } from "./bridges";
+import { checkDeviceId, renameDevice } from "./edit";
 import { parseBendKey } from "./bendKeys";
 import { bendKeyNorm } from "./bends";
 import { ifNameKey } from "./ifname";
 import { labelKeyNorm } from "./labelLayout";
 import { parseTopology } from "./parse";
 import { allowsManyLinks, portTypeOf } from "./ports";
-import { endpointToString } from "./topology";
+import { endpointToString, resolveRole } from "./topology";
 import type {
   Device,
   Endpoint,
@@ -57,6 +58,8 @@ export interface InterfaceDiff {
 export interface DeviceDiff {
   kind: DiffKind;
   id: string;
+  /** ID を変えた機器の、前の版の ID(kind が changed のときだけ。項目 id も入る) */
+  renamedFrom?: string;
   /** 変わった項目(kind が changed のときだけ) */
   fields: FieldChange[];
   /** IF の増えた・消えた・変わった(kind が changed のときだけ) */
@@ -300,7 +303,13 @@ function diffInterfaces(before: Device, after: Device): InterfaceDiff[] {
   return diffs;
 }
 
-function diffDevices(before: Topology, after: Topology): DeviceDiff[] {
+/** before は、名前の変更(renames: 前の ID → 今の ID)を当てた前の版 */
+function diffDevices(
+  before: Topology,
+  after: Topology,
+  renames: ReadonlyMap<string, string>,
+): DeviceDiff[] {
+  const renamedFrom = new Map([...renames].map(([from, to]) => [to, from]));
   const diffs: DeviceDiff[] = [];
   for (const device of after.devices.values()) {
     const old = before.devices.get(device.id);
@@ -310,7 +319,11 @@ function diffDevices(before: Topology, after: Topology): DeviceDiff[] {
     }
     const fields = compareFields(old, device, DEVICE_FIELDS);
     const interfaces = diffInterfaces(old, device);
-    if (fields.length > 0 || interfaces.length > 0) {
+    const from = renamedFrom.get(device.id);
+    if (from !== undefined) {
+      fields.unshift(change("id", "logical", from, device.id));
+      diffs.push({ kind: "changed", id: device.id, renamedFrom: from, fields, interfaces });
+    } else if (fields.length > 0 || interfaces.length > 0) {
       diffs.push({ kind: "changed", id: device.id, fields, interfaces });
     }
   }
@@ -320,6 +333,251 @@ function diffDevices(before: Topology, after: Topology): DeviceDiff[] {
     }
   }
   return diffs;
+}
+
+// ---------------------------------------------------------------------------
+// 名前(ID)の変更
+// ---------------------------------------------------------------------------
+
+/**
+ * リンクの端 ep が、ほかの機器と分け合う、何本でもつなげるポートか(ブリッジ・VNet と、無線のポート)。
+ * つなぎ替え・名前の変更の手がかりにしない(端末・ゲストが入れ替わったのかもしれないため)。
+ * 無線のポートは、AP(role が ap)につながる線の端末側(PC の wlan0 など)だけ、その端末のポートとみなす
+ * (どちらが親機か分からない線、Wi-Fi ルーターやテザリングの線は、分け合うポートとみなす)。
+ * other は、同じリンクのもう一方の端
+ */
+function isSharedPort(
+  t: Topology,
+  ep: Endpoint,
+  other: Endpoint | undefined,
+  catalog: ModelCatalog | undefined,
+): boolean {
+  if (isBridgeEndpoint(t, ep)) return true;
+  if (!catalog || !allowsManyLinks(portTypeOf(t, ep, catalog))) return false;
+  const isAp = (id: string) => {
+    const device = t.devices.get(id);
+    return device !== undefined && resolveRole(device, catalog) === "ap";
+  };
+  return isAp(ep.device) || other === undefined || !isAp(other.device);
+}
+
+/** 機器のつながり(自分の IF・相手の機器・相手の IF) */
+interface Connection {
+  mine: string;
+  peer: string;
+  theirs: string;
+}
+
+/** 名前の変更の手がかりにする、機器の書いた値とつながり */
+interface RenameProfile {
+  /** 書いたモデル(読めない値も。違えば別の機器) */
+  model: string | undefined;
+  /** 正しい vmid(同じなら手がかり) */
+  vmid: number | undefined;
+  /** 書いた vmid(読めない値も。どちらにも書いてあって違えば、別の機器) */
+  writtenVmid: string | undefined;
+  position: string | undefined;
+  label: string | undefined;
+  /** 相手が分け合うポート(isSharedPort)の線は入れない */
+  connections: Connection[];
+}
+
+/** ids の機器の、名前の変更の手がかり(リンクは 1 回だけ見る) */
+function renameProfiles(
+  t: Topology,
+  ids: readonly string[],
+  catalog: ModelCatalog | undefined,
+): Map<string, RenameProfile> {
+  const profiles = new Map<string, RenameProfile>();
+  for (const id of ids) {
+    const device = t.devices.get(id);
+    if (!device) continue;
+    const written = device.vmid ?? own(device.extra, "vmid");
+    const model = device.model ?? own(device.extra, "model");
+    const position = t.layout.get(id);
+    profiles.set(id, {
+      model: model === undefined ? undefined : stableJson(model),
+      vmid: device.vmid,
+      writtenVmid: written === undefined ? undefined : stableJson(written),
+      position: position ? `${position.x},${position.y}` : undefined,
+      label: device.label ? device.label : undefined,
+      connections: [],
+    });
+  }
+  for (const link of t.links) {
+    if (!link.a || !link.b) continue;
+    for (const [mine, other] of [
+      [link.a, link.b],
+      [link.b, link.a],
+    ] as const) {
+      const profile = profiles.get(mine.device);
+      if (!profile || other.device === mine.device || isSharedPort(t, other, mine, catalog)) {
+        continue;
+      }
+      profile.connections.push({
+        mine: ifNameKey(mine.iface),
+        peer: other.device,
+        theirs: ifNameKey(other.iface),
+      });
+    }
+  }
+  return profiles;
+}
+
+const connectionKey = (c: Connection, peer = c.peer) =>
+  `link\u0001${c.mine}\u0000${peer}\u0000${c.theirs}`;
+
+/**
+ * 名前(ID)の変更を見分ける(SPEC 7.8)。前の ID → 今の ID。
+ * 前の版だけにある機器と今の版だけにある機器の組のうち、モデルが同じで、vmid・座標・label
+ * (どちらにも書いてあるとき)・同じ IF から同じ相手へのリンクのどれかが同じ組を候補にし、
+ * 候補が互いに 1 つだけの組を名前の変更にする。vmid がどちらにも書いてあって違う組は候補にしない。
+ * 相手の ID は、見分けた名前の変更に合わせる(つながった機器の ID を一緒に変えても、片方が分かれば
+ * もう片方も分かる)。分かるたびに、その機器につながる機器だけを調べ直す。
+ * 1 対 1 は、すでに名前の変更にした組も含めて確かめ、最後に、1 対 1 でなくなった組を外す。
+ * 外したあとで 1 対 1 に戻った組は、1 度だけ名前の変更に戻す(外した組が手がかりだった衝突が
+ * 消えるため。戻すのは 1 回だけなので、必ず終わる)
+ */
+export function findRenames(
+  before: Topology,
+  after: Topology,
+  catalog?: ModelCatalog,
+): Map<string, string> {
+  const renames = new Map<string, string>();
+  const removed = [...before.devices.keys()].filter((id) => !after.devices.has(id));
+  // 前の版で使えない ID(書き方の誤りなど)には、変えたとみなさない
+  const added = [...after.devices.keys()].filter(
+    (id) => !before.devices.has(id) && checkDeviceId(before, id) === undefined,
+  );
+  if (removed.length === 0 || added.length === 0) return renames;
+  const removedProfiles = renameProfiles(before, removed, catalog);
+  const addedProfiles = renameProfiles(after, added, catalog);
+
+  // 今の版だけにある機器を、手がかりの値で引けるようにする
+  const index = new Map<string, string[]>();
+  for (const [to, p] of addedProfiles) {
+    const keys = new Set<string>();
+    if (p.vmid !== undefined) keys.add(`vmid\u0001${p.vmid}`);
+    if (p.position !== undefined) keys.add(`position\u0001${p.position}`);
+    if (p.label !== undefined) keys.add(`label\u0001${p.label}`);
+    for (const c of p.connections) keys.add(connectionKey(c));
+    for (const key of keys) pushTo(index, key, to);
+  }
+  // 相手の機器 → その機器につながる、前の版だけにある機器(相手の名前の変更が分かったら、調べ直す)
+  const byPeer = new Map<string, string[]>();
+  for (const [from, p] of removedProfiles) {
+    for (const peer of new Set(p.connections.map((c) => c.peer))) pushTo(byPeer, peer, from);
+  }
+
+  const candidates = new Map<string, Set<string>>();
+  const reverse = new Map<string, Set<string>>();
+  const evaluate = (from: string) => {
+    const p = removedProfiles.get(from);
+    if (!p) return;
+    const found = new Set<string>();
+    const look = (key: string) => {
+      for (const to of index.get(key) ?? []) found.add(to);
+    };
+    if (p.vmid !== undefined) look(`vmid\u0001${p.vmid}`);
+    if (p.position !== undefined) look(`position\u0001${p.position}`);
+    if (p.label !== undefined) look(`label\u0001${p.label}`);
+    for (const c of p.connections) look(connectionKey(c, renames.get(c.peer) ?? c.peer));
+    const next = new Set<string>();
+    for (const to of found) {
+      const q = addedProfiles.get(to);
+      if (!q || q.model !== p.model) continue;
+      if (p.writtenVmid !== undefined && q.writtenVmid !== undefined) {
+        if (p.writtenVmid !== q.writtenVmid) continue;
+      }
+      next.add(to);
+    }
+    for (const to of candidates.get(from) ?? []) reverse.get(to)?.delete(from);
+    candidates.set(from, next);
+    for (const to of next) {
+      const froms = reverse.get(to);
+      if (froms) froms.add(from);
+      else reverse.set(to, new Set([from]));
+    }
+  };
+  /** 互いに 1 つだけの候補か */
+  const oneToOne = (from: string, to: string) => {
+    const tos = candidates.get(from);
+    return tos?.size === 1 && tos.has(to) && reverse.get(to)?.size === 1;
+  };
+  const recheckAround = (changed: readonly string[]) => {
+    for (const from of new Set(changed.flatMap((id) => byPeer.get(id) ?? []))) evaluate(from);
+  };
+
+  for (const from of removed) evaluate(from);
+  // 1 対 1 の組を名前の変更にし、その機器につながる機器を調べ直す(増えた手がかりで、次の組が分かる)
+  for (;;) {
+    const accepted: string[] = [];
+    for (const from of removed) {
+      if (renames.has(from)) continue;
+      const [to] = candidates.get(from) ?? [];
+      if (to === undefined || !oneToOne(from, to)) continue;
+      renames.set(from, to);
+      accepted.push(from);
+    }
+    if (accepted.length === 0) break;
+    recheckAround(accepted);
+  }
+  // 手がかりが増えて 1 対 1 でなくなった組を外す(外すと手がかりが減るので、外す組が無くなるまで)
+  const everDropped = new Set<string>();
+  const prune = () => {
+    for (;;) {
+      const dropped = [...renames]
+        .filter(([from, to]) => !oneToOne(from, to))
+        .map(([from]) => from);
+      if (dropped.length === 0) break;
+      for (const from of dropped) {
+        renames.delete(from);
+        everDropped.add(from);
+      }
+      recheckAround(dropped);
+    }
+  };
+  prune();
+  // 外したあとで 1 対 1 に戻った組を、1 度だけ戻す(戻した組の周りは調べ直すが、新しい組は増やさない。
+  // 増やすと、外した衝突がまた起きて、繰り返しになることがあるため)
+  const back: string[] = [];
+  for (const from of removed) {
+    if (renames.has(from) || !everDropped.has(from)) continue;
+    const [to] = candidates.get(from) ?? [];
+    if (to === undefined || !oneToOne(from, to)) continue;
+    renames.set(from, to);
+    back.push(from);
+  }
+  if (back.length > 0) {
+    recheckAround(back);
+    prune();
+  }
+  return renames;
+}
+
+/** 前の版に名前の変更を当てた写し(リンクの並びは変えない。前の版はそのまま) */
+function renamedCopy(before: Topology, renames: ReadonlyMap<string, string>): Topology {
+  const copy = structuredClone(before);
+  for (const [from, to] of renames) renameDevice(copy, from, to);
+  return copy;
+}
+
+/** 差分の結果の名前の変更(前の ID → 今の ID) */
+export function diffRenames(diff: TopologyDiff): Map<string, string> {
+  return new Map(
+    diff.devices.flatMap((d) =>
+      d.renamedFrom === undefined ? [] : [[d.renamedFrom, d.id] as const],
+    ),
+  );
+}
+
+/** 前の版のノード(機器かブリッジの箱)の ID を、名前の変更に合わせて今の ID にする */
+export function renamedNodeId(id: string, renames: ReadonlyMap<string, string>): string {
+  const device = renames.get(id);
+  if (device !== undefined) return device;
+  const bridge = parseBridgeKey(id);
+  const host = bridge && renames.get(bridge.host);
+  return bridge && host !== undefined ? bridgeKey(host, bridge.bridge) : id;
 }
 
 // ---------------------------------------------------------------------------
@@ -438,13 +696,12 @@ function diffLinks(before: Topology, after: Topology, catalog?: ModelCatalog): L
   });
 
   // 3. 残りを、片方の端だけが同じリンクで対応させる(ケーブルの片側の挿し替え)。前と今で 1 対 1 に
-  //    決まるときだけ。何本でもつなげるポート(AP の無線のポート・ブリッジ)の側が同じものは対応させない
+  //    決まるときだけ。分け合うポート(AP の無線のポート・ブリッジ)の側が同じものは対応させない
   //    (端末が入れ替わったのであって、挿し替えではないため)
   const fixedEnds = (t: Topology, link: Link): string[] =>
     SIDES.flatMap((side) => {
       const ep = link[side];
-      if (!ep || isBridgeEndpoint(t, ep)) return [];
-      if (catalog && allowsManyLinks(portTypeOf(t, ep, catalog))) return [];
+      if (!ep || isSharedPort(t, ep, link[otherSide(side)], catalog)) return [];
       return [endKey(link, side)];
     });
   const leftBeforeByEnd = new Map<string, number[]>();
@@ -592,17 +849,21 @@ function diffOtherSections(before: Topology, after: Topology): OtherSection[] {
 
 /**
  * 前の版(before)と今の版(after)の差分。増えた・変わったものは今の版の順、そのあとに消えたものを
- * 前の版の順で並べる。catalog は、つなぎ替えを見分けるときに、何本でもつなげるポート(無線)を知るため
+ * 前の版の順で並べる。catalog は、つなぎ替えを見分けるときに、何本でもつなげるポート(無線)を知るため。
+ * 名前(ID)の変更を先に見分け、前の版の写しの ID を変えてから比べる(ID の変更に引きずられた参照の
+ * 違いは数えない)。リンクの番号(before)は、前の版のまま
  */
 export function diffTopologies(
   before: Topology,
   after: Topology,
   catalog?: ModelCatalog,
 ): TopologyDiff {
+  const renames = findRenames(before, after, catalog);
+  const base = renames.size > 0 ? renamedCopy(before, renames) : before;
   return {
-    devices: diffDevices(before, after),
-    links: diffLinks(before, after, catalog),
-    otherSections: diffOtherSections(before, after),
+    devices: diffDevices(base, after, renames),
+    links: diffLinks(base, after, catalog),
+    otherSections: diffOtherSections(base, after),
   };
 }
 

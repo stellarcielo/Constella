@@ -103,6 +103,24 @@ describe("差分の図の印(SPEC 7.8)", () => {
     expect(both.marks.nodes.get("pve1")?.interfaces).toEqual([]);
   });
 
+  it("ID を変えた機器には変わった印(項目 id つき)。ブリッジの印も、前の ID の機器と比べて付ける", () => {
+    // pve1 → pve-a(sw1 の Gi0/2 へのつながりが同じ)。vmbr0 の vlan-aware を入れ、vmbr1 はブリッジでなくす
+    const after = base
+      .split("pve1")
+      .join("pve-a")
+      .replace(
+        "vmbr0: { type: bridge, members: [eno1] }",
+        "vmbr0: { type: bridge, members: [eno1], vlan-aware: true }",
+      )
+      .replace("vmbr1: { type: bridge }", "vmbr1: { description: spare }");
+    const { marks } = marksOf(base, after);
+    expect(kinds(marks.nodes)).toEqual({ "pve-a": "changed", "pve-a:vmbr0": "changed" });
+    expect(marks.nodes.get("pve-a")?.fields.map((f) => f.field)).toEqual(["id"]);
+    // ブリッジでなくなった vmbr1 は、ホストの IF の変更
+    expect(marks.nodes.get("pve-a")?.interfaces.map((i) => i.name)).toEqual(["vmbr1"]);
+    expect(marks.links.size).toBe(0);
+  });
+
   it("ブリッジでない IF の変更・増減と、ブリッジの上の VLAN の IF の変更は、ホストに付ける", () => {
     const vlan = marksOf(
       base,

@@ -5,10 +5,12 @@
 import {
   allBridges,
   diffGhosts,
+  diffRenames,
   ghostsToPlace,
   placeMissing,
   placeNearNeighbors,
   type Position,
+  renamedNodeId,
   resolveBridgeKey,
   type Topology,
 } from "../core";
@@ -27,9 +29,11 @@ export function createGhostPlacement({ store, diff }: GhostPlacementDeps): {
   let running: Promise<void> | undefined;
   let again = false;
 
-  /** 前の版のノードの、今の図での位置(今もあれば) */
-  const currentPosition = (id: string): Position | undefined => {
+  /** 前の版のノードの、今の図での位置(今もあれば。ID を変えた機器は今の ID で引く) */
+  const currentPosition = (oldId: string): Position | undefined => {
     const { topology, autoPositions } = store.getState();
+    const result = diff.getState().diff;
+    const id = result ? renamedNodeId(oldId, diffRenames(result)) : oldId;
     const live = topology.devices.has(id) ? id : resolveBridgeKey(topology, id);
     return live === undefined ? undefined : nodePosition(topology, autoPositions, live);
   };

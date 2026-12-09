@@ -47,7 +47,8 @@ export function diffMarks(diff: TopologyDiff, before: Topology, after: Topology)
       addedHosts.add(d.id);
       continue;
     }
-    const was = before.devices.get(d.id);
+    // ID を変えた機器は、前の ID で引く
+    const was = before.devices.get(d.renamedFrom ?? d.id);
     const now = after.devices.get(d.id);
     const hostInterfaces: InterfaceDiff[] = [];
     for (const i of d.interfaces) {

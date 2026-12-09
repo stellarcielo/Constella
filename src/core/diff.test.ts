@@ -414,6 +414,364 @@ links:
     });
   });
 
+  it("ID を変えた機器は、名前の変更として 1 件の「変わった」にする。ID に引きずられた参照は数えない", () => {
+    const before = `constella: 1
+devices:
+  sw1: { model: generic-l2switch-24 }
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      vmbr0: { type: bridge }
+  vm1: { model: generic-vm, host: pve1 }
+links:
+  - { a: sw1:Gi0/1, b: pve1:eno1 }
+  - { a: vm1:net0, b: pve1:vmbr0 }
+groups:
+  - { id: r1, kind: rack, members: [ sw1, pve1 ] }
+layout:
+  pve1: { x: 100, y: 200 }
+  pve1:vmbr0: { x: 100, y: 300 }
+`;
+    // アプリで ID を変えたときと同じく、すべての参照を書き換える
+    const after = before.split("pve1").join("pve-a");
+    const diff = diffYaml(before, after);
+    expect(diff).toEqual({
+      devices: [
+        {
+          kind: "changed",
+          id: "pve-a",
+          renamedFrom: "pve1",
+          fields: [{ field: "id", aspect: "logical", before: "pve1", after: "pve-a" }],
+          interfaces: [],
+        },
+      ],
+      links: [],
+      otherSections: [],
+    });
+    expect(diffCounts(diff)).toEqual({ added: 0, removed: 0, changed: 1 });
+    // ラベルも変えたら、id と label の 2 つの項目
+    const labeled = after.replace(
+      "model: generic-hypervisor-4",
+      "model: generic-hypervisor-4\n    label: A",
+    );
+    expect(diffYaml(before, labeled).devices[0]?.fields.map((f) => f.field)).toEqual([
+      "id",
+      "label",
+    ]);
+  });
+
+  it("名前の変更は、モデルが同じで、vmid・座標・label・同じつながりのどれかが同じときだけ", () => {
+    const one = (device: string, links = "", layout = "") => `constella: 1
+devices:
+  sw1: { model: generic-l2switch-24 }
+${device}
+links:
+  - { a: sw1:Gi0/24, b: sw1:Gi0/23 }
+${links}layout:
+  sw1: { x: 0, y: 0 }
+${layout}`;
+    const kinds = (b: string, a: string) =>
+      diffYaml(b, a).devices.map(
+        (d) => `${d.kind}:${d.id}${d.renamedFrom ? `<${d.renamedFrom}` : ""}`,
+      );
+    // vmid
+    expect(
+      kinds(
+        one("  old: { model: generic-server-2, vmid: 101 }"),
+        one("  new: { model: generic-server-2, vmid: 101 }"),
+      ),
+    ).toEqual(["changed:new<old"]);
+    // 座標
+    expect(
+      kinds(
+        one("  old: { model: generic-server-2 }", "", "  old: { x: 40, y: 80 }\n"),
+        one("  new: { model: generic-server-2 }", "", "  new: { x: 40, y: 80 }\n"),
+      ),
+    ).toEqual(["changed:new<old"]);
+    // label(どちらにも書いてあるとき)
+    expect(
+      kinds(
+        one("  old: { model: generic-server-2, label: Web }"),
+        one("  new: { model: generic-server-2, label: Web }"),
+      ),
+    ).toEqual(["changed:new<old"]);
+    // 同じ IF から同じ相手へのリンク(IF 名の書き方は問わない)
+    expect(
+      kinds(
+        one("  old: { model: generic-server-2 }", "  - { a: old:eth0, b: sw1:Gi0/1 }\n"),
+        one(
+          "  new: { model: generic-server-2 }",
+          "  - { a: sw1:GigabitEthernet0/1, b: new:eth0 }\n",
+        ),
+      ),
+    ).toEqual(["changed:new<old"]);
+    // どれも同じでない・モデルが違う: 消えた機器と増えた機器
+    expect(
+      kinds(
+        one("  old: { model: generic-server-2 }", "  - { a: old:eth0, b: sw1:Gi0/1 }\n"),
+        one("  new: { model: generic-server-2 }", "  - { a: new:eth1, b: sw1:Gi0/1 }\n"),
+      ),
+    ).toEqual(["added:new", "removed:old"]);
+    expect(
+      kinds(
+        one("  old: { model: generic-server-2, vmid: 101 }"),
+        one("  new: { model: generic-router-4, vmid: 101 }"),
+      ),
+    ).toEqual(["added:new", "removed:old"]);
+    // 1 対 1 に決まらない(同じラベルの機器が 2 台消えた)
+    expect(
+      kinds(
+        one(
+          "  old1: { model: generic-server-2, label: Web }\n  old2: { model: generic-server-2, label: Web }",
+        ),
+        one("  new: { model: generic-server-2, label: Web }"),
+      ),
+    ).toEqual(["added:new", "removed:old1", "removed:old2"]);
+  });
+
+  it("つながった 2 台の ID を一緒に変えたときも、片方が分かれば、もう片方もリンクで見分ける", () => {
+    const before = `constella: 1
+devices:
+  a: { model: generic-server-2, vmid: 101 }
+  b: { model: generic-server-2 }
+  c: { model: generic-server-2 }
+links:
+  - { a: a:eth0, b: b:eth0 }
+  - { a: b:eth1, b: c:eth0 }
+`;
+    // a → a2(vmid で分かる)、b → b2(a2 へのリンクで分かる)、c → c2(b2 へのリンクで分かる)
+    const after = `constella: 1
+devices:
+  a2: { model: generic-server-2, vmid: 101 }
+  b2: { model: generic-server-2 }
+  c2: { model: generic-server-2 }
+links:
+  - { a: a2:eth0, b: b2:eth0 }
+  - { a: b2:eth1, b: c2:eth0 }
+`;
+    const diff = diffYaml(before, after);
+    expect(diff.devices.map((d) => `${d.renamedFrom}>${d.id}`)).toEqual(["a>a2", "b>b2", "c>c2"]);
+    expect(diff.links).toEqual([]);
+  });
+
+  it("何本でもつなげるポート(ブリッジ・AP の無線のポート)への線と、違う vmid は、名前の変更の手がかりにしない", () => {
+    const before = `constella: 1
+devices:
+  pve1:
+    model: generic-hypervisor-4
+    interfaces:
+      vmbr0: { type: bridge }
+  vm-a: { model: generic-vm, host: pve1, vmid: 101 }
+  vm-b: { model: generic-vm, host: pve1 }
+  ap1: { model: generic-ap }
+  pc1: { model: generic-server-2 }
+links:
+  - { a: vm-a:net0, b: pve1:vmbr0 }
+  - { a: vm-b:net0, b: pve1:vmbr0 }
+  - { a: pc1:eth0, b: ap1:wlan0 }
+`;
+    const kinds = (after: string) =>
+      diffTopologies(load(before), load(after), testCatalog).devices.map(
+        (d) => `${d.kind}:${d.id}`,
+      );
+    // 同じブリッジにつながる別の VM に入れ替えた(vmid が違う・vmid が無い)
+    expect(kinds(before.split("vm-a").join("vm-new").replace("vmid: 101", "vmid: 205"))).toEqual([
+      "added:vm-new",
+      "removed:vm-a",
+    ]);
+    expect(kinds(before.split("vm-b").join("vm-new"))).toEqual(["added:vm-new", "removed:vm-b"]);
+    // AP の wlan0 につながる端末を入れ替えた
+    expect(kinds(before.split("pc1").join("pc2"))).toEqual(["added:pc2", "removed:pc1"]);
+    // vmid が同じなら、名前の変更
+    expect(kinds(before.split("vm-a").join("vm-new"))).toEqual(["changed:vm-new"]);
+  });
+
+  it("書いた vmid が違えば、読めない値でも別の機器。1 対 1 は、名前の変更にした組も含めて確かめる", () => {
+    const kinds = (b: string, a: string) =>
+      diffYaml(b, a).devices.map(
+        (d) => `${d.kind}:${d.id}${d.renamedFrom ? `<${d.renamedFrom}` : ""}`,
+      );
+    // vmid: 50 と 60 は読めない値(100 より小さい)だが、違う
+    expect(
+      kinds(
+        "constella: 1\ndevices:\n  old: { model: generic-vm, vmid: 50, label: Web }\n",
+        "constella: 1\ndevices:\n  new: { model: generic-vm, vmid: 60, label: Web }\n",
+      ),
+    ).toEqual(["added:new", "removed:old"]);
+    // P → P2 が分かると、a1 は r1(ラベル)とも r2(P2 へのリンク)とも候補になるので、どちらとも決めない
+    const before = `constella: 1
+devices:
+  P: { model: generic-server-2, vmid: 100 }
+  r1: { model: generic-server-2, label: Web }
+  r2: { model: generic-server-2 }
+links:
+  - { a: r2:eth0, b: P:eth0 }
+`;
+    const after = `constella: 1
+devices:
+  P2: { model: generic-server-2, vmid: 100 }
+  a1: { model: generic-server-2, label: Web }
+links:
+  - { a: a1:eth0, b: P2:eth0 }
+`;
+    expect(kinds(before, after)).toEqual(["changed:P2<P", "added:a1", "removed:r1", "removed:r2"]);
+  });
+
+  it("端末の無線のポート(PC の wlan0)は分け合うポートではない。AP の名前の変更も、端末の移動も分かる", () => {
+    const catalog = builtinCatalog();
+    const before = `constella: 1
+devices:
+  ap1: { model: generic-ap }
+  ap2: { model: generic-ap }
+  pc1: { model: generic-pc }
+links:
+  - { a: pc1:wlan0, b: ap1:wlan0 }
+`;
+    const diff = (after: string) =>
+      diffTopologies(load(before, catalog), load(after, catalog), catalog);
+    // ap1 → ap9(pc1 の wlan0 からのリンクで分かる)
+    expect(diff(before.split("ap1").join("ap9")).devices).toMatchObject([
+      { kind: "changed", id: "ap9", renamedFrom: "ap1" },
+    ]);
+    // pc1 が ap2 へ移った: pc1:wlan0 が同じなので、つなぎ替え
+    expect(diff(before.replace("b: ap1:wlan0", "b: ap2:wlan0")).links).toMatchObject([
+      {
+        kind: "changed",
+        matchedBy: "one-end",
+        fields: [{ field: "end", before: "ap1:wlan0", after: "ap2:wlan0" }],
+      },
+    ]);
+  });
+
+  it("名前の変更の見分けは、手がかりの連なりが長くても 1 つずつ確かめ直さない(リンクの連なり 400 台)", () => {
+    const chain = (prefix: string) => {
+      const n = 400;
+      const devices = Array.from(
+        { length: n },
+        (_, i) => `  ${prefix}${i}: { model: generic-server-2${i === 0 ? ", vmid: 100" : ""} }`,
+      );
+      const links = Array.from(
+        { length: n - 1 },
+        (_, i) => `  - { a: ${prefix}${i}:eth1, b: ${prefix}${i + 1}:eth0 }`,
+      );
+      return `constella: 1\ndevices:\n${devices.join("\n")}\nlinks:\n${links.join("\n")}\n`;
+    };
+    const diff = diffYaml(chain("d"), chain("e"));
+    expect(diff.devices.filter((d) => d.renamedFrom !== undefined)).toHaveLength(400);
+    expect(diff.links).toEqual([]);
+  });
+
+  it("AP でない機器の無線のポート(Wi-Fi ルーター・テザリング)は分け合うポート。書いたモデルが違えば別の機器", () => {
+    const catalog = builtinCatalog();
+    const diff = (b: string, a: string) =>
+      diffTopologies(load(b, catalog), load(a, catalog), catalog);
+    // role を router にした AP(Wi-Fi ルーター)の端末を入れ替えた: つなぎ替えでも名前の変更でもない
+    const home = `constella: 1
+devices:
+  home: { model: generic-ap, role: router }
+  pc1: { model: generic-pc }
+links:
+  - { a: pc1:wlan0, b: home:wlan0 }
+`;
+    const swapped = diff(
+      home,
+      home.split("pc1").join("tab1").replace("model: generic-pc", "label: Tab"),
+    );
+    expect(swapped.links.map((l) => l.kind)).toEqual(["added", "removed"]);
+    const phone = diff(home, home.split("pc1").join("phone"));
+    expect(phone.devices.map((d) => d.kind)).toEqual(["added", "removed"]);
+    // PC どうし(テザリング)
+    const hot = `constella: 1
+devices:
+  hot: { model: generic-pc }
+  ph1: { model: generic-pc }
+links:
+  - { a: ph1:wlan0, b: hot:wlan0 }
+`;
+    expect(
+      diff(
+        hot,
+        hot.split("ph1").join("ph2").replace("ph2: { model: generic-pc }", "ph2: {}"),
+      ).links.map((l) => l.kind),
+    ).toEqual(["added", "removed"]);
+    // 読めないモデル(123)と、別の読めないモデル・モデルなしは、座標が同じでも別の機器
+    const kinds = (b: string, a: string) => diffYaml(b, a).devices.map((d) => d.kind);
+    const before =
+      "constella: 1\ndevices:\n  srv1: { model: 123 }\nlayout:\n  srv1: { x: 10, y: 20 }\n";
+    expect(
+      kinds(
+        before,
+        "constella: 1\ndevices:\n  web1: { model: [x] }\nlayout:\n  web1: { x: 10, y: 20 }\n",
+      ),
+    ).toEqual(["added", "removed"]);
+    expect(
+      kinds(before, "constella: 1\ndevices:\n  web1: {}\nlayout:\n  web1: { x: 10, y: 20 }\n"),
+    ).toEqual(["added", "removed"]);
+    expect(
+      kinds(
+        before,
+        "constella: 1\ndevices:\n  web1: { model: 123 }\nlayout:\n  web1: { x: 10, y: 20 }\n",
+      ),
+    ).toEqual(["changed"]);
+  });
+
+  it("外したあとで 1 対 1 に戻った組は、名前の変更にする", () => {
+    // f1 → t1(vmid)が分かると、p → q(t1 へのリンク)が分かり、f2 も t1 の候補になって衝突する。
+    // 衝突は f1 → t1 が手がかりなので、外すと消える。f1 → t1 は 1 対 1 に戻る
+    const before = `constella: 1
+devices:
+  f1: { model: generic-server-2, vmid: 100 }
+  f2: { model: generic-server-2 }
+  p: { model: generic-l2switch-24 }
+links:
+  - { a: f1:eth0, b: p:Gi0/1 }
+  - { a: f2:eth1, b: p:Gi0/2 }
+`;
+    const after = `constella: 1
+devices:
+  t1: { model: generic-server-2, vmid: 100 }
+  q: { model: generic-l2switch-24 }
+links:
+  - { a: t1:eth0, b: q:Gi0/1 }
+  - { a: t1:eth1, b: q:Gi0/2 }
+`;
+    const renamed = diffYaml(before, after).devices.filter((d) => d.renamedFrom !== undefined);
+    expect(renamed.map((d) => `${d.renamedFrom}>${d.id}`)).toEqual(["f1>t1"]);
+  });
+
+  it("名前の変更と一緒に、リンクのほかの変更やつなぎ替えも見分ける", () => {
+    const before = base.replace(
+      "  srv1: { model: generic-server-2 }\n",
+      "  srv1: { model: generic-server-2, vmid: 7 }\n",
+    );
+    // srv1 → web1。リンクのラベルを変え、rt1 ↔ sw1 の sw1 側を Gi0/3 へつなぎ替え
+    const after = before
+      .split("srv1")
+      .join("web1")
+      .replace("label: mgmt", "label: svc")
+      .replace("a: rt1:Gi0/0, b: sw1:Gi0/1", "a: rt1:Gi0/0, b: sw1:Gi0/3");
+    const diff = diffYaml(before, after);
+    expect(diff.devices.map((d) => [d.kind, d.id, d.renamedFrom])).toEqual([
+      ["changed", "web1", "srv1"],
+    ]);
+    expect(diff.links).toEqual([
+      {
+        kind: "changed",
+        before: 0,
+        after: 0,
+        matchedBy: "one-end",
+        fields: [{ field: "end", aspect: "logical", before: "sw1:Gi0/1", after: "sw1:Gi0/3" }],
+      },
+      {
+        kind: "changed",
+        before: 1,
+        after: 1,
+        matchedBy: "endpoints",
+        fields: [{ field: "label", aspect: "annotation", before: "mgmt", after: "svc" }],
+      },
+    ]);
+  });
+
   it("読めない値も、同じ項目として比べる。知らない項目は「そのほか」", () => {
     const before = base.replace(
       "Gi0/2: { mode: access, vlan: 10 }",
