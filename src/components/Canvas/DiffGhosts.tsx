@@ -13,7 +13,7 @@ import {
   groupKindFilter,
   type Position,
 } from "../../core";
-import { useDiff, useTopology, useUi } from "../../store";
+import { marksFor, useDiff, useTopology, useUi } from "../../store";
 import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH } from "./DeviceNode";
 import { ghostScene, type LiveNode, type SceneGroup, type SceneNode } from "./ghostGeometry";
 import type { CanvasNode } from "./nodes";
@@ -29,6 +29,7 @@ export function DiffGhosts() {
   const showGroups = useUi((s) => s.view.showGroups);
   const groupKinds = useUi((s) => s.view.groupKinds);
   const focus = useUi((s) => s.ghostFocus);
+  const marks = useDiff((s) => marksFor(s, topology));
   const nodes = useNodes<CanvasNode>();
 
   const ghosts = useMemo(
@@ -57,9 +58,14 @@ export function DiffGhosts() {
     });
     positions.set(node.id, node.position);
   }
-  const added = diff.devices
-    .filter((d) => d.kind === "added")
-    .map((d) => ({ id: d.id, position: positions.get(d.id) }));
+  // 増えた機器・箱(同じ位置のゴーストは、少しずらす)
+  const added = [...(marks?.nodes ?? [])]
+    .filter(([, mark]) => mark.kind === "added")
+    .map(([id]) => ({
+      id,
+      kind: topology.devices.has(id) ? ("device" as const) : ("bridge" as const),
+      position: positions.get(id),
+    }));
   const scene = ghostScene({
     ghosts,
     before: baseline.before,

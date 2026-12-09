@@ -2,6 +2,7 @@
 // 画面に頼らない関数にして、単体テストで確かめる。
 
 import {
+  type AddedNode,
   BRIDGE_BOX,
   type DiffGhosts,
   type GhostLink,
@@ -78,7 +79,7 @@ export function ghostScene(input: {
   before: Topology;
   placed: ReadonlyMap<string, Position>;
   live: (id: string) => LiveNode | undefined;
-  added: readonly { id: string; position: Position | undefined }[];
+  added: readonly AddedNode[];
   showGuests: boolean;
   renames?: ReadonlyMap<string, string>;
   groupVisible?: (group: Group) => boolean;

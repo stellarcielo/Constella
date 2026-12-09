@@ -107,6 +107,17 @@ export function diffGhosts(
   for (const box of allBridges(before)) {
     if (removedHosts.has(box.host)) addBox(box.host, box.bridge);
   }
+  // 今もあるホストから消えた VNet の箱(VNet を消した、最後のゲストの線を消したなど)
+  const renames = diffRenames(diff);
+  const afterVnetBoxes = new Set(
+    allBridges(after)
+      .filter((box) => box.vnet)
+      .map((box) => box.key),
+  );
+  for (const box of allBridges(before)) {
+    if (!box.vnet || removedHosts.has(box.host)) continue;
+    if (!afterVnetBoxes.has(renamedNodeId(box.key, renames))) addBox(box.host, box.bridge);
+  }
 
   // 今の図で線がある 2 台の組(ゴーストの線が重なるか)
   const livePairs = new Set<string>();
@@ -119,7 +130,6 @@ export function diffGhosts(
    * 前の版のノードを、今の図のノード(あれば。ID を変えた機器は今の ID)かゴーストにする。
    * どちらでもなければ undefined
    */
-  const renames = diffRenames(diff);
   const endOf = (oldId: string): GhostEnd | undefined => {
     if (nodes.has(oldId)) return { node: oldId, ghost: true };
     const id = renamedNodeId(oldId, renames);
@@ -191,27 +201,34 @@ export function ghostsToPlace(
 const NEAR = 8;
 const SHIFT = 18;
 
-/** 位置の決まったゴースト。nearAdded は、同じ位置にある増えた機器(名前を変えたかもしれない、という手がかり) */
+/** 位置の決まったゴースト。nearAdded は、同じ位置にある増えた機器・箱(名前を変えたかもしれない、という手がかり) */
 export interface PlacedGhostNode extends GhostNode {
   position: Position;
   nearAdded?: string;
 }
 
+/** 増えた機器・箱(kind を省けば機器) */
+export interface AddedNode {
+  id: string;
+  kind?: "device" | "bridge";
+  position: Position | undefined;
+}
+
 /**
- * ゴーストの位置を決める。同じ位置に増えた機器があれば、少しずらして、その機器の ID を添える。
+ * ゴーストの位置を決める。同じ位置に、同じ種類(機器か箱)の増えたものがあれば、少しずらして、その ID を添える。
  * 位置の分からないゴーストは入れない
  */
 export function placeGhosts(
   ghosts: Pick<DiffGhosts, "nodes">,
   positionOf: (ghost: string) => Position | undefined,
-  addedDevices: readonly { id: string; position: Position | undefined }[],
+  added: readonly AddedNode[],
 ): PlacedGhostNode[] {
   return ghosts.nodes.flatMap((node): PlacedGhostNode[] => {
     const position = positionOf(node.id);
     if (!position) return [];
-    if (node.kind !== "device") return [{ ...node, position }];
-    const near = addedDevices.find(
+    const near = added.find(
       (d) =>
+        (d.kind ?? "device") === node.kind &&
         d.position !== undefined &&
         Math.abs(d.position.x - position.x) <= NEAR &&
         Math.abs(d.position.y - position.y) <= NEAR,

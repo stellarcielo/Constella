@@ -169,4 +169,41 @@ describe("変更の一覧の行(SPEC 7.8)", () => {
         .every((r) => r.hidden),
     ).toBe(true);
   });
+
+  it("ゾーン・VNet の行: VNet は箱を選び、消えた VNet はゴーストへ。箱が無い・ゲストを隠しているときは「非表示」", () => {
+    const sdn = (vnets: string, links: string) => `constella: 1
+devices:
+  pve1: { model: generic-hypervisor-4 }
+  vm1: { model: generic-vm, host: pve1 }
+links:
+${links}sdn:
+  zones:
+    z1: { type: simple }
+  vnets:
+${vnets}`;
+    const b = load(
+      sdn(
+        "    vnet10: { zone: z1 }\n    gone: { zone: z1 }\n",
+        "  - { a: vm1:net0, b: pve1:gone }\n",
+      ),
+    );
+    const a = load(sdn("    vnet10: { zone: z1, tag: 5 }\n    unused: { zone: z1 }\n", ""));
+    const sdnRows = (opts = options()) =>
+      changeRows(diffTopologies(b, a), b, a, opts).filter(
+        (r) => r.what === "zone" || r.what === "vnet",
+      );
+    expect(sdnRows().map((r) => [r.kind, r.what, r.name, r.target, r.ghost, r.hidden])).toEqual([
+      ["added", "vnet", "unused", { kind: "sdn", section: "vnets", id: "unused" }, undefined, true],
+      [
+        "changed",
+        "vnet",
+        "vnet10",
+        { kind: "sdn", section: "vnets", id: "vnet10" },
+        undefined,
+        true,
+      ],
+      ["removed", "vnet", "gone", undefined, "pve1:gone", false],
+    ]);
+    expect(sdnRows(options({ showGuests: false })).every((r) => r.hidden)).toBe(true);
+  });
 });

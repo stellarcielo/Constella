@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { builtinCatalog } from "../library";
 import { diffTopologies } from "./diff";
 import { combineDiffMarks, diffMarks, type DiffMarks } from "./diffMarks";
+import { nodeDiffLines } from "./diffText";
 import { parseTopology } from "./parse";
 import { testCatalog } from "./testFixtures";
 import { createEmptyTopology } from "./topology";
@@ -224,6 +225,54 @@ links:
     ).toEqual([
       [g1.uid, "changed", ["label"]],
       [g3.uid, "added", []],
+    ]);
+  });
+
+  it("VNet の箱: VNet とそのゾーンの変更は箱に付け、前の版に無かった箱は増えた箱。増えたホストの箱は増えた箱のまま", () => {
+    const sdn = `constella: 1
+devices:
+  pve1: { model: generic-hypervisor-4 }
+  vm1: { model: generic-vm, host: pve1 }
+  vm2: { model: generic-vm, host: pve1 }
+links:
+  - { a: vm1:net0, b: pve1:vnet10 }
+sdn:
+  zones:
+    z1: { type: vlan, bridge: vmbr0 }
+  vnets:
+    vnet10: { zone: z1, tag: 10 }
+    vnet20: { zone: z1, tag: 20 }
+`;
+    const changed = sdn
+      .replace("vnet10: { zone: z1, tag: 10 }", "vnet10: { zone: z1, tag: 11 }")
+      .replace("z1: { type: vlan, bridge: vmbr0 }", "z1: { type: qinq, bridge: vmbr0 }")
+      .replace(
+        "  - { a: vm1:net0, b: pve1:vnet10 }\n",
+        "  - { a: vm1:net0, b: pve1:vnet10 }\n  - { a: vm2:net0, b: pve1:vnet20 }\n",
+      )
+      .replace(
+        "  pve1: { model: generic-hypervisor-4 }\n",
+        "  pve1: { model: generic-hypervisor-4 }\n  pve2: { model: generic-hypervisor-4 }\n  vm3: { model: generic-vm, host: pve2 }\n",
+      )
+      .replace("links:\n", "links:\n  - { a: vm3:net0, b: pve2:vnet10 }\n");
+    const { marks } = marksOf(sdn, changed);
+    expect(kinds(marks.nodes)).toMatchObject({
+      "pve1:vnet10": "changed",
+      // 線が増えて出た箱
+      "pve1:vnet20": "added",
+      // 増えたホストの箱
+      "pve2:vnet10": "added",
+    });
+    const box = marks.nodes.get("pve1:vnet10");
+    expect(box?.fields.map((f) => f.field)).toEqual(["tag"]);
+    expect(box?.zone).toEqual({
+      id: "z1",
+      fields: [{ field: "type", aspect: "logical", before: "vlan", after: "qinq" }],
+    });
+    expect(nodeDiffLines(box, "vnet")).toEqual([
+      "前のコミットから:",
+      "tag: 10 → 11",
+      "ゾーン z1 の type: vlan → qinq",
     ]);
   });
 

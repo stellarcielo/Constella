@@ -173,7 +173,12 @@ export function nodeDiffLines(
   }
   return [
     DIFF_TOOLTIP_HEADER,
-    ...capLines(changeDetailLines(mark.fields, mark.interfaces, { ifName })),
+    ...capLines([
+      ...changeDetailLines(mark.fields, mark.interfaces, { ifName }),
+      ...(mark.zone?.fields.map((f) =>
+        fieldChangeText(f, { prefix: `ゾーン ${mark.zone?.id ?? ""}` }),
+      ) ?? []),
+    ]),
   ];
 }
 

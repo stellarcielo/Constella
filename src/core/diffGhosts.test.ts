@@ -143,6 +143,12 @@ describe("消えたもの(ゴースト。SPEC 7.8)", () => {
     expect(far[0].nearAdded).toBeUndefined();
     // 位置の分からないゴーストは入れない
     expect(placeGhosts(ghosts, () => undefined, [])).toEqual([]);
+    // 箱は、同じ位置に増えた箱があればずらす(機器とは比べない)
+    const boxes = placeGhosts(ghosts, () => at, [
+      { id: "pve1:vnet30", kind: "bridge", position: { x: 100, y: 100 } },
+    ]);
+    expect(boxes[0].nearAdded).toBeUndefined();
+    expect(boxes[1]).toMatchObject({ position: { x: 118, y: 118 }, nearAdded: "pve1:vnet30" });
   });
 
   it("座標の無い消えた機器は、前につながっていた機器のまわりに置く。つながりが無ければ置かない", () => {
@@ -220,5 +226,29 @@ describe("消えたもの(ゴースト。SPEC 7.8)", () => {
       { key: "group#1", index: 1, title: "ラック: Rack 1" },
       { key: "group#2", index: 2, title: "拠点: (ID なし)" },
     ]);
+  });
+
+  it("今もあるホストから消えた VNet の箱はゴーストにし、そこへの消えた線もゴーストの箱へ引く", () => {
+    const sdn = `constella: 1
+devices:
+  pve1: { model: generic-hypervisor-4 }
+  vm1: { model: generic-vm, host: pve1 }
+links:
+  - { a: vm1:net0, b: pve1:vnet10 }
+sdn:
+  zones:
+    z1: { type: simple }
+  vnets:
+    vnet10: { zone: z1 }
+`;
+    // 最後のゲストの線を消した(VNet は残る)
+    const noLink = sdn.replace("  - { a: vm1:net0, b: pve1:vnet10 }\n", "");
+    expect(ghostsOf(sdn, noLink).ghosts).toMatchObject({
+      nodes: [{ id: "pve1:vnet10", kind: "bridge", label: "vnet10", guest: true }],
+      links: [{ a: { node: "vm1", ghost: false }, b: { node: "pve1:vnet10", ghost: true } }],
+    });
+    // VNet を消した(線の端は、ホストの IF になる)
+    const noVnet = sdn.replace("    vnet10: { zone: z1 }\n", "    other: { zone: z1 }\n");
+    expect(ghostsOf(sdn, noVnet).ghosts.nodes.map((n) => n.id)).toEqual(["pve1:vnet10"]);
   });
 });

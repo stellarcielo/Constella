@@ -7,7 +7,8 @@
 // - 機器は ID、IF は IF 名(ifNameKey)、リンクは順番を問わない両端の組で対応させる。残ったリンクは、
 //   前と今に 1 本ずつだけある同じリンクID どうしで対応させる。
 // - グループは ID(ID を変えたものは、種類とメンバーかラベル)で対応させる。
-// - SDN・テキスト・位置などは、変わったかどうかだけを調べる(otherSections)。
+// - SDN のゾーン・VNet は ID で対応させる。
+// - テキスト・位置などは、変わったかどうかだけを調べる(otherSections)。
 // - 結果はそのまま JSON にできる形(Map やメモリ上の uid は入れない)。
 
 import { bridgeKey, isBridgeEndpoint, parseBridgeKey } from "./bridges";
@@ -30,6 +31,8 @@ import type {
   Meta,
   ModelCatalog,
   Position,
+  SdnVnet,
+  SdnZone,
   Topology,
 } from "./types";
 import { parseVlanList } from "./vlans";
@@ -103,7 +106,19 @@ export interface GroupDiff {
   fields: FieldChange[];
 }
 
-/** 一覧に出すもののほかに、変わったかどうかだけを調べる節 */
+/** SDN のゾーン・VNet の差分 */
+export interface SdnDiff {
+  kind: DiffKind;
+  what: "zone" | "vnet";
+  /** ゾーンID か VNet ID */
+  id: string;
+  /** 変わった項目(kind が changed のときだけ) */
+  fields: FieldChange[];
+}
+
+/**
+ * 一覧に出すもののほかに、変わったかどうかだけを調べる節(sdn は、ゾーン・VNet のほかの、sdn の知らない項目)
+ */
 export const OTHER_SECTIONS = ["sdn", "notes", "layout", "extra"] as const;
 export type OtherSection = (typeof OTHER_SECTIONS)[number];
 
@@ -113,6 +128,8 @@ export interface TopologyDiff {
   groups: GroupDiff[];
   /** 図の情報(meta。タイトル・説明など)の変わった項目 */
   meta: FieldChange[];
+  /** SDN のゾーン・VNet(ゾーン、VNet の順) */
+  sdn: SdnDiff[];
   /** 変わった、一覧に出すもののほかの節(OTHER_SECTIONS の順) */
   otherSections: OtherSection[];
 }
@@ -154,6 +171,19 @@ const GROUP_FIELDS = {
   label: { yaml: "label", aspect: "annotation" },
   members: { yaml: "members", aspect: "logical", compare: "unordered" },
 } as const satisfies Record<Exclude<keyof Group, "id" | "uid" | "networks" | "extra">, FieldSpec>;
+
+const ZONE_FIELDS = {
+  type: { yaml: "type", aspect: "logical" },
+  bridge: { yaml: "bridge", aspect: "logical", compare: "ifName" },
+  tag: { yaml: "tag", aspect: "logical" },
+  nodes: { yaml: "nodes", aspect: "logical", compare: "unordered" },
+} as const satisfies Record<Exclude<keyof SdnZone, "extra">, FieldSpec>;
+
+const VNET_FIELDS = {
+  zone: { yaml: "zone", aspect: "logical" },
+  tag: { yaml: "tag", aspect: "logical" },
+  subnets: { yaml: "subnets", aspect: "logical", compare: "unordered" },
+} as const satisfies Record<Exclude<keyof SdnVnet, "extra">, FieldSpec>;
 
 const META_FIELDS = {
   title: { yaml: "title", aspect: "annotation" },
@@ -909,6 +939,44 @@ function diffGroups(before: Topology, after: Topology): GroupDiff[] {
 }
 
 // ---------------------------------------------------------------------------
+// SDN
+// ---------------------------------------------------------------------------
+
+/** ID で対応させて比べる(増えた・変わったものは今の版の順、そのあとに消えたものを前の版の順で) */
+function diffById<T extends { extra: Extra }>(
+  what: SdnDiff["what"],
+  before: ReadonlyMap<string, T>,
+  after: ReadonlyMap<string, T>,
+  fields: Record<string, FieldSpec>,
+): SdnDiff[] {
+  const diffs: SdnDiff[] = [];
+  for (const [id, now] of after) {
+    const old = before.get(id);
+    if (!old) {
+      diffs.push({ kind: "added", what, id, fields: [] });
+      continue;
+    }
+    const changes = compareFields(old, now, fields);
+    if (changes.length > 0) diffs.push({ kind: "changed", what, id, fields: changes });
+  }
+  for (const id of before.keys()) {
+    if (!after.has(id)) diffs.push({ kind: "removed", what, id, fields: [] });
+  }
+  return diffs;
+}
+
+/**
+ * SDN のゾーン・VNet の差分(SPEC 7.8)。ID で対応させる(ID を変えたものは、消えたものと増えたもの)。
+ * before は名前の変更を当てた前の版(ゾーンの nodes の機器 ID は今の ID)
+ */
+function diffSdn(before: Topology, after: Topology): SdnDiff[] {
+  return [
+    ...diffById("zone", before.sdn.zones, after.sdn.zones, ZONE_FIELDS),
+    ...diffById("vnet", before.sdn.vnets, after.sdn.vnets, VNET_FIELDS),
+  ];
+}
+
+// ---------------------------------------------------------------------------
 // 機器・リンクのほかの節(変わったかどうかだけ)
 // ---------------------------------------------------------------------------
 
@@ -942,22 +1010,8 @@ function normalizedEntries<V>(map: ReadonlyMap<string, V>, norm: (key: string) =
 }
 
 const SECTION_SNAPSHOTS: Record<OtherSection, (t: Topology) => unknown> = {
-  sdn: (t) => ({
-    // ゾーンのブリッジは、IF 名の書き方の違いをならす(findBridge と同じ)
-    zones: normalizedEntries(t.sdn.zones, (k) => k).map(([id, z]) => [
-      id,
-      {
-        ...z,
-        bridge: z.bridge === undefined ? undefined : ifNameKey(z.bridge),
-        nodes: z.nodes ? [...z.nodes].sort() : undefined,
-      },
-    ]),
-    vnets: normalizedEntries(t.sdn.vnets, (k) => k).map(([id, v]) => [
-      id,
-      { ...v, subnets: v.subnets ? [...v.subnets].sort() : undefined },
-    ]),
-    extra: t.sdn.extra,
-  }),
+  // ゾーン・VNet は一覧に出すので、ここでは sdn の知らない項目だけ
+  sdn: (t) => t.sdn.extra,
   notes: (t) => t.notes.map(({ text, x, y, size, extra }) => ({ text, x, y, size, extra })),
   layout: (t) => ({
     positions: normalizedEntries(t.layout, layoutKeyNorm),
@@ -1006,6 +1060,7 @@ export function diffTopologies(
     links: diffLinks(base, after, catalog),
     groups: diffGroups(base, after),
     meta: compareFields(base.meta, after.meta, META_FIELDS),
+    sdn: diffSdn(base, after),
     otherSections: diffOtherSections(base, after),
   };
 }
@@ -1031,10 +1086,12 @@ export function diffFromText(
   };
 }
 
-/** 一覧に出すもの(機器・リンク・グループ・図の情報)の、増えた・消えた・変わったの数 */
+/** 一覧に出すもの(機器・リンク・グループ・図の情報・SDN)の、増えた・消えた・変わったの数 */
 export function diffCounts(diff: TopologyDiff): DiffCounts {
   const counts: DiffCounts = { added: 0, removed: 0, changed: 0 };
-  for (const item of [...diff.devices, ...diff.links, ...diff.groups]) counts[item.kind] += 1;
+  for (const item of [...diff.devices, ...diff.links, ...diff.groups, ...diff.sdn]) {
+    counts[item.kind] += 1;
+  }
   if (diff.meta.length > 0) counts.changed += 1;
   return counts;
 }

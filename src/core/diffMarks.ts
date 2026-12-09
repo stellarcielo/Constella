@@ -1,11 +1,19 @@
 // Git の差分表示の図の印(SPEC 7.8)。差分の結果から、機器・ブリッジの箱と線に付ける印を作る。
 // - ブリッジの IF の変更は、ホストではなく箱に付ける(問題の色と同じ)。ブリッジの上の VLAN の IF の変更はホストに付ける。
-// - 増えたホストの箱(ブリッジ・VNet)も、増えた箱にする。
+// - 増えたホストの箱(ブリッジ・VNet)も、増えた箱にする。前の版に無かった VNet の箱も、増えた箱にする。
+// - VNet・ゾーンの変更は、その VNet の箱に付ける(ゾーンは図に無いので)。
 // - 消えたものは印に入れない(消えたものは、前の位置に薄い破線で描く)。
 // 消えた IF がブリッジだったかは前の版にしか無いので、前の版(before)も受け取る。
 
 import { allBridges, bridgeKey, findBridge } from "./bridges";
-import type { DiffKind, FieldChange, InterfaceDiff, TopologyDiff } from "./diff";
+import {
+  type DiffKind,
+  diffRenames,
+  type FieldChange,
+  type InterfaceDiff,
+  renamedNodeId,
+  type TopologyDiff,
+} from "./diff";
 import type { Topology } from "./types";
 
 export type DiffMarkKind = "added" | "changed";
@@ -18,6 +26,8 @@ export interface NodeDiffMark {
   kind: DiffMarkKind;
   fields: readonly FieldChange[];
   interfaces: readonly InterfaceDiff[];
+  /** VNet の箱: その VNet のゾーンの、変わった項目 */
+  zone?: { id: string; fields: readonly FieldChange[] };
 }
 
 export interface LinkDiffMark {
@@ -86,6 +96,37 @@ export function diffMarks(diff: TopologyDiff, before: Topology, after: Topology)
     for (const box of allBridges(after)) {
       if (addedHosts.has(box.host)) nodes.set(box.key, ADDED);
     }
+  }
+
+  // VNet の箱: 前の版に無かった箱は増えた箱。VNet の変更と、そのゾーンの変更は、変わった箱
+  const renames = diffRenames(diff);
+  const beforeVnetBoxes = new Set(
+    allBridges(before)
+      .filter((box) => box.vnet)
+      .map((box) => renamedNodeId(box.key, renames)),
+  );
+  const changedOf = (what: "zone" | "vnet") =>
+    new Map(
+      diff.sdn.filter((d) => d.what === what && d.kind === "changed").map((d) => [d.id, d.fields]),
+    );
+  const vnetFields = changedOf("vnet");
+  const zoneFields = changedOf("zone");
+  for (const box of allBridges(after)) {
+    if (!box.vnet || nodes.has(box.key)) continue;
+    if (!beforeVnetBoxes.has(box.key)) {
+      nodes.set(box.key, ADDED);
+      continue;
+    }
+    const fields = vnetFields.get(box.bridge) ?? [];
+    const zoneId = after.sdn.vnets.get(box.bridge)?.zone;
+    const zone = zoneId === undefined ? undefined : zoneFields.get(zoneId);
+    if (fields.length === 0 && !zone) continue;
+    nodes.set(box.key, {
+      kind: "changed",
+      fields,
+      interfaces: [],
+      ...(zone && zoneId !== undefined && { zone: { id: zoneId, fields: zone } }),
+    });
   }
 
   for (const l of diff.links) {

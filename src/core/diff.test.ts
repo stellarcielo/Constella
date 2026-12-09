@@ -45,7 +45,14 @@ layout:
   sw1: { x: 0, y: 200 }
 `;
 
-const empty: TopologyDiff = { devices: [], links: [], groups: [], meta: [], otherSections: [] };
+const empty: TopologyDiff = {
+  devices: [],
+  links: [],
+  groups: [],
+  meta: [],
+  sdn: [],
+  otherSections: [],
+};
 
 describe("2 つの版の差分(SPEC 7.8)", () => {
   it("同じ図なら差分なし。examples の図も、自分自身と比べると差分なし", () => {
@@ -449,6 +456,7 @@ layout:
       // グループのメンバー(pve1 → pve-a)も、ID に引きずられただけなので差分にしない
       groups: [],
       meta: [],
+      sdn: [],
       otherSections: [],
     });
     expect(diffCounts(diff)).toEqual({ added: 0, removed: 0, changed: 1 });
@@ -951,6 +959,67 @@ meta: { title: Lab }
     expect(diffCounts(diff)).toEqual({ added: 1, removed: 0, changed: 1 });
   });
 
+  it("SDN: ゾーン・VNet を ID で対応させ、項目を比べる(nodes・subnets の順は問わない)。sdn の知らない項目はほかの節", () => {
+    const before = `constella: 1
+devices:
+  pve1: { model: generic-hypervisor-4, interfaces: { vmbr0: { type: bridge } } }
+  pve2: { model: generic-hypervisor-4 }
+sdn:
+  zones:
+    z1: { type: vlan, bridge: vmbr0, nodes: [pve1, pve2] }
+    z2: { type: simple }
+  vnets:
+    vnet10: { zone: z1, tag: 10, subnets: [10.0.10.0/24, 10.1.10.0/24] }
+    vnet20: { zone: z1, tag: 20 }
+    old: { zone: z2 }
+`;
+    const after = `constella: 1
+devices:
+  pve1: { model: generic-hypervisor-4, interfaces: { vmbr0: { type: bridge } } }
+  pve2: { model: generic-hypervisor-4 }
+sdn:
+  zones:
+    z1: { type: qinq, bridge: vmbr0, tag: 100, nodes: [pve2, pve1] }
+    z3: { type: simple }
+  vnets:
+    vnet10: { zone: z1, tag: 10, subnets: [10.1.10.0/24, 10.0.10.0/24] }
+    vnet20: { zone: z3, tag: 20 }
+    new: { zone: z3 }
+  extra-key: 1
+`;
+    const diff = diffYaml(before, after);
+    expect(diff.sdn).toEqual([
+      {
+        kind: "changed",
+        what: "zone",
+        id: "z1",
+        fields: [
+          { field: "type", aspect: "logical", before: "vlan", after: "qinq" },
+          { field: "tag", aspect: "logical", after: 100 },
+        ],
+      },
+      { kind: "added", what: "zone", id: "z3", fields: [] },
+      { kind: "removed", what: "zone", id: "z2", fields: [] },
+      {
+        kind: "changed",
+        what: "vnet",
+        id: "vnet20",
+        fields: [{ field: "zone", aspect: "logical", before: "z1", after: "z3" }],
+      },
+      { kind: "added", what: "vnet", id: "new", fields: [] },
+      { kind: "removed", what: "vnet", id: "old", fields: [] },
+    ]);
+    expect(diff.otherSections).toEqual(["sdn"]);
+    expect(diffCounts(diff)).toEqual({ added: 2, removed: 2, changed: 2 });
+    // ゾーンの nodes の機器 ID は、名前の変更に合わせる(pve2 → pve9 はラベルで見分ける)
+    const labeled = before.replace(
+      "pve2: { model: generic-hypervisor-4 }",
+      "pve2: { model: generic-hypervisor-4, label: P2 }",
+    );
+    const renamed = labeled.split("pve2").join("pve9");
+    expect(diffYaml(labeled, renamed).sdn).toEqual([]);
+  });
+
   it("結果は JSON にして戻しても同じ", () => {
     const after = base.replace("vlan: 10 }", "vlan: 20, extra: { a: [1, 2] } }");
     const diff = diffYaml(base, after);
@@ -1065,9 +1134,14 @@ sdn:
     z1: { type: vlan, bridge: vmbr0 }
 `;
       expect(diffYaml(before, before.replace("bridge: vmbr0 }", "bridge: VMBR0 }"))).toEqual(empty);
-      expect(
-        diffYaml(before, before.replace("bridge: vmbr0 }", "bridge: vmbr1 }")).otherSections,
-      ).toEqual(["sdn"]);
+      expect(diffYaml(before, before.replace("bridge: vmbr0 }", "bridge: vmbr1 }")).sdn).toEqual([
+        {
+          kind: "changed",
+          what: "zone",
+          id: "z1",
+          fields: [{ field: "bridge", aspect: "logical", before: "vmbr0", after: "vmbr1" }],
+        },
+      ]);
     });
 
     it("同じホストの 2 つのブリッジの間の曲げた点は、ブリッジ名の書き方で向きが変わっても同じ", () => {

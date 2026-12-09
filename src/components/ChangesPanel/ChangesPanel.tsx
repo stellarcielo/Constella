@@ -15,10 +15,12 @@ import {
   type TopologyDiff,
   locateTarget,
   otherChangesMessage,
+  parseBridgeKey,
 } from "../../core";
 import { gitDiffCommands } from "../../commands";
 import {
   type DiffBaseline,
+  marksFor,
   nodePosition,
   topologyStore,
   uiStore,
@@ -61,6 +63,12 @@ function select(target: IssueTarget): void {
   if (focus.devices.length > 0) ui.requestView({ focus: focus.devices });
 }
 
+/** 同じ位置に増えた機器・箱の知らせ(箱は「ホスト:ブリッジ」の ID なので、ブリッジの名前を出す) */
+function nearAddedText(id: string): string {
+  const box = parseBridgeKey(id);
+  return box ? `同じ位置に増えた箱 ${box.bridge}` : `同じ位置に増えた機器 ${id}`;
+}
+
 /** 図の情報(タイトル・説明)を出す: 選択を外して、図全体のインスペクタにする */
 function showDiagramInfo(): void {
   uiStore.getState().setMode("select");
@@ -86,6 +94,7 @@ export function ChangesPanel() {
   const groupKinds = useUi((s) => s.view.groupKinds);
   const autoPositions = useTopology((s) => s.autoPositions);
   const placed = useDiff((s) => s.ghostPositions);
+  const marks = useDiff((s) => marksFor(s, topology));
   const ifName = useIfNameFormatter();
 
   const rows = useMemo(
@@ -115,13 +124,17 @@ export function ChangesPanel() {
         const kind = topology.devices.has(id) ? "device" : "bridge";
         return position && { position, center: ghostCenter(kind, position), hidden: false };
       },
-      added: diff.devices
-        .filter((d) => d.kind === "added")
-        .map((d) => ({ id: d.id, position: nodePosition(topology, autoPositions, d.id) })),
+      added: [...(marks?.nodes ?? [])]
+        .filter(([, mark]) => mark.kind === "added")
+        .map(([id]) => ({
+          id,
+          kind: topology.devices.has(id) ? ("device" as const) : ("bridge" as const),
+          position: nodePosition(topology, autoPositions, id),
+        })),
       showGuests: true,
       renames: diffRenames(diff),
     });
-  }, [baseline, diff, forTopology, topology, catalog, placed, autoPositions]);
+  }, [baseline, diff, forTopology, topology, catalog, placed, autoPositions, marks]);
   const nearAdded = new Map(
     (scene?.nodes ?? []).flatMap((n) => (n.nearAdded ? [[n.id, n.nearAdded] as const] : [])),
   );
@@ -186,7 +199,7 @@ function ChangesBody({
   diff: TopologyDiff | undefined;
   rows: ChangeRow[];
   topologyMatches: boolean;
-  /** 消えた機器の ID → 同じ位置に増えた機器の ID */
+  /** 消えた機器・箱の ID → 同じ位置に増えた機器・箱の ID */
   nearAdded: ReadonlyMap<string, string>;
   /** 消えた行をクリックした(ゴーストのキー) */
   onGhost(key: string): void;
@@ -247,7 +260,7 @@ function ChangesBody({
             <span className="change-what">{CHANGE_WHAT_LABELS[row.what]}</span>
             <span className="change-name">{row.name}</span>
             {row.summary && <span className="change-summary">{row.summary}</span>}
-            {near && <span className="change-summary">同じ位置に増えた機器 {near}</span>}
+            {near && <span className="change-summary">{nearAddedText(near)}</span>}
             {row.hidden && <span className="change-hidden">非表示</span>}
           </>
         );

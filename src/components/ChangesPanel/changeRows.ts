@@ -1,8 +1,10 @@
 // 変更の一覧(Git の差分表示。SPEC 7.8)の行。差分の結果から、並び順・名前・要約・非表示・クリックで選ぶものを作る。
 // 画面に頼らない関数にして、単体テストで確かめる。
-// 並びは、増えた → 変わった → 消えた の順に、それぞれ機器、リンク、グループ、図の情報の順(各組の中は、差分の結果の順)。
+// 並びは、増えた → 変わった → 消えた の順に、それぞれ機器、リンク、グループ、図の情報、ゾーン、VNet の順
+// (各組の中は、差分の結果の順)。
 
 import {
+  allBridges,
   changeDetailLines,
   changeSummary,
   type DiffKind,
@@ -41,7 +43,7 @@ export interface ChangeRow {
   ghost?: string;
 }
 
-export type ChangeWhat = "device" | "link" | "group" | "meta";
+export type ChangeWhat = "device" | "link" | "group" | "meta" | "zone" | "vnet";
 
 /** 行の種類の名前 */
 export const CHANGE_WHAT_LABELS: Record<ChangeWhat, string> = {
@@ -49,6 +51,8 @@ export const CHANGE_WHAT_LABELS: Record<ChangeWhat, string> = {
   link: "リンク",
   group: "グループ",
   meta: "図の情報",
+  zone: "ゾーン",
+  vnet: "VNet",
 };
 
 export interface ChangeRowOptions {
@@ -158,6 +162,31 @@ export function changeRows(
         summary: changeSummary(details),
         details,
         hidden: false,
+      });
+    }
+    for (const d of diff.sdn) {
+      if (d.kind !== kind) continue;
+      const t = kind === "removed" ? before : after;
+      // 図に出ている VNet の箱(ゾーンは、そのゾーンの VNet の箱)。ゲストと一緒に隠す
+      const boxes = allBridges(t).filter(
+        (box) =>
+          box.vnet &&
+          (d.what === "vnet" ? box.bridge === d.id : t.sdn.vnets.get(box.bridge)?.zone === d.id),
+      );
+      const details = kind === "changed" ? changeDetailLines(d.fields) : [];
+      rows.push({
+        key: `${d.what}:${kind}:${d.id}`,
+        kind,
+        what: d.what,
+        name: d.id,
+        summary: changeSummary(details),
+        details,
+        hidden: !options.showGuests || boxes.length === 0,
+        target:
+          kind === "removed"
+            ? undefined
+            : { kind: "sdn", section: d.what === "vnet" ? "vnets" : "zones", id: d.id },
+        ghost: kind === "removed" && d.what === "vnet" ? boxes[0]?.key : undefined,
       });
     }
   }
