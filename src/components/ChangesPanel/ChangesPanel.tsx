@@ -9,6 +9,9 @@ import {
   diffGhosts,
   diffRenames,
   DIFF_SYMBOLS,
+  ghostCenter,
+  ghostFocusPoint,
+  ghostScene,
   type DiffKind,
   type IssueTarget,
   lineColumn,
@@ -30,7 +33,6 @@ import {
   useTopology,
   useUi,
 } from "../../store";
-import { ghostCenter, ghostFocusPoint, ghostScene } from "../Canvas/ghostGeometry";
 import { issueFocus } from "../ProblemsPanel/targets";
 import { type GitBase, type GitCommitInfo, HISTORY_LIMIT } from "../../platform/git";
 import {

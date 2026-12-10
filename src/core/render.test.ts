@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { parseTopology } from "./parse";
+import { diffTopologies } from "./diff";
+import { ghostCenter, ghostScene } from "./diffGhostScene";
+import { diffGhosts } from "./diffGhosts";
+import { diffMarks } from "./diffMarks";
 import { escapeXml, renderSvg } from "./render";
+import { DIFF_COLORS, type RenderDiff } from "./renderDiff";
 import { specExample, testCatalog } from "./testFixtures";
 import type { Topology } from "./types";
 
@@ -563,5 +568,110 @@ layout:
 describe("escapeXml", () => {
   it("特別な意味のある文字を置き換える", () => {
     expect(escapeXml(`<a href="x">&</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;");
+  });
+});
+
+describe("書き出しへの差分の印(SPEC 7.8)", () => {
+  const before = `constella: 1
+devices:
+  rt1: { model: generic-router-4 }
+  sw1: { model: generic-l2switch-24 }
+  old1: { model: generic-server-2 }
+links:
+  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }
+  - { a: sw1:Gi0/24, b: old1:eth0 }
+groups:
+  - { id: g1, kind: rack, members: [rt1] }
+notes:
+  - { text: memo, x: 0, y: -80 }
+layout:
+  rt1: { x: 0, y: 0 }
+  sw1: { x: 0, y: 200 }
+  old1: { x: 900, y: 600 }
+`;
+  const after = `constella: 1
+devices:
+  rt1: { model: generic-router-4, label: Edge }
+  sw1: { model: generic-l2switch-24 }
+  new1: { model: generic-server-2 }
+links:
+  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }
+  - { a: sw1:Gi0/2, b: new1:eth0 }
+groups:
+  - { id: g1, kind: rack, label: R, members: [rt1] }
+notes:
+  - { text: memo 2, x: 0, y: -80 }
+layout:
+  rt1: { x: 0, y: 0 }
+  sw1: { x: 40, y: 200 }
+  new1: { x: 200, y: 400 }
+`;
+  /** 差分と、その差分を計算した今の図(印は、その図の Link.id などで付く) */
+  function renderDiff(): { diff: RenderDiff; topology: Topology } {
+    const b = load(before);
+    const a = load(after);
+    const diff = diffTopologies(b, a, testCatalog);
+    const marks = diffMarks(diff, b, a);
+    const ghosts = ghostScene({
+      ghosts: diffGhosts(diff, b, a, testCatalog),
+      before: b,
+      placed: new Map(),
+      live: (id) => {
+        const position = a.layout.get(id);
+        return position && { position, center: ghostCenter("device", position), hidden: false };
+      },
+      added: [],
+      showGuests: true,
+    });
+    return {
+      topology: a,
+      diff: {
+        marks,
+        ghosts,
+        legend: {
+          base: "最後のコミット a1b2c3d 2026-12-05 14:03 機器を足す",
+          counts: { added: 2, removed: 2, changed: 3 },
+          positions: 1,
+        },
+      },
+    };
+  }
+
+  it("差分を渡さなければ、印も凡例も描かない(今までと同じ)", () => {
+    const { svg } = renderSvg(load(after), testCatalog);
+    for (const color of Object.values(DIFF_COLORS)) expect(svg).not.toContain(color);
+    expect(svg).not.toContain("Git の差分");
+  });
+
+  it("増えた・変わった機器・線・グループ・テキストに印、消えたものは破線、動かした機器に「↗」、図の下に凡例", () => {
+    const plain = renderSvg(load(after), testCatalog);
+    const { diff, topology } = renderDiff();
+    const { svg, width, height } = renderSvg(topology, testCatalog, { diff });
+    // 増えた・変わったの枠と記号
+    expect(svg).toContain(`stroke="${DIFF_COLORS.added}" stroke-width="2"`);
+    expect(svg).toContain(
+      `stroke="${DIFF_COLORS.changed}" stroke-width="2" stroke-dasharray="5 3"`,
+    );
+    expect(svg).toContain(">＋</text>");
+    expect(svg).toContain(">～</text>");
+    // 線の下に敷く太い線(増えた線)と、グループの枠の外側の線(変わった)
+    expect(svg).toContain(`stroke="${DIFF_COLORS.added}" stroke-opacity="0.3" stroke-width="10"`);
+    expect(svg).toContain(`stroke="${DIFF_COLORS.changed}" stroke-opacity="0.4" stroke-width="8"`);
+    // 消えた機器(取り消し線の名前)と線(破線)
+    expect(svg).toContain('text-decoration="line-through" xml:space="preserve">old1</text>');
+    expect(svg).toContain(
+      `stroke="${DIFF_COLORS.removed}" stroke-width="2" stroke-dasharray="6 5"`,
+    );
+    // 動かした機器
+    expect(svg).toContain(">↗</text>");
+    // 凡例
+    expect(svg).toContain(
+      "Git の差分: 最後のコミット a1b2c3d 2026-12-05 14:03 機器を足す と比べて",
+    );
+    expect(svg).toContain("増えた 2・消えた 2・変わった 3・位置 1");
+    expect(svg).toContain("消えた(前の位置に破線)");
+    // 消えた機器(遠くにあった)と凡例も入るように、図の範囲を広げる
+    expect(width).toBeGreaterThan(plain.width + 600);
+    expect(height).toBeGreaterThan(plain.height + 100);
   });
 });

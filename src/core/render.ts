@@ -22,6 +22,7 @@ import {
   lineObstacles,
 } from "./bundles";
 import { clusterIpText } from "./clusters";
+import { combineDiffMarks, type DiffMarkKind } from "./diffMarks";
 import { groupFrames, groupKindFilter, groupTitle, hostFrameTitle } from "./groupFrames";
 import { resolveGuest } from "./hosts";
 import { resolveIcon, ROLE_ICON_SVG, ROLE_ICON_VIEWBOX } from "./icons";
@@ -87,6 +88,15 @@ import {
   type RouteLine,
   type RouteNode,
 } from "./orthogonal";
+import {
+  boxOutline,
+  ghostsSvg,
+  kindBadge,
+  legendSvg,
+  linkHalo,
+  movedBadge,
+  type RenderDiff,
+} from "./renderDiff";
 import { vnetTagText } from "./sdn";
 import type { MediaColors } from "./settings";
 import { findModel, resolveLabel, resolveRole } from "./topology";
@@ -131,6 +141,8 @@ export interface RenderOptions {
   iconImages?: ReadonlyMap<string, string>;
   /** 図のまわりの余白 */
   padding?: number;
+  /** Git の差分の印・消えたもの・凡例(差分を出しているときの書き出し。SPEC 7.8) */
+  diff?: RenderDiff;
 }
 
 export interface RenderedSvg {
@@ -442,6 +454,7 @@ export function renderSvg(
   };
   const padding = options.padding ?? 24;
   const bounds = new Bounds();
+  const diff = options.diff;
   // 線の既定の色(設定。SPEC 6.1)
   const colors = options.mediaColors ?? {};
   const stroke = (media: Media, look: LinkLook = {}, merged = false) =>
@@ -480,6 +493,17 @@ export function renderSvg(
       `<rect x="${n(frame.x)}" y="${n(frame.y)}" width="${n(frame.width)}" height="${n(frame.height)}" ` +
         `rx="10" ${kind ? GROUP_STYLES[kind] : HOST_FRAME_STYLE}/>`,
     );
+    // 差分の印(SPEC 7.8): 枠の線とは別の、太い半透明の線と、ラベルの左上の「＋」「～」
+    const groupMark = frame.type === "group" ? diff?.marks.groups.get(frame.group.uid) : undefined;
+    if (groupMark) {
+      const path =
+        `M${n(frame.x + 10)} ${n(frame.y)}H${n(frame.x + frame.width - 10)}` +
+        `A10 10 0 0 1 ${n(frame.x + frame.width)} ${n(frame.y + 10)}V${n(frame.y + frame.height - 10)}` +
+        `A10 10 0 0 1 ${n(frame.x + frame.width - 10)} ${n(frame.y + frame.height)}H${n(frame.x + 10)}` +
+        `A10 10 0 0 1 ${n(frame.x)} ${n(frame.y + frame.height - 10)}V${n(frame.y + 10)}` +
+        `A10 10 0 0 1 ${n(frame.x + 10)} ${n(frame.y)}Z`;
+      frames.push(linkHalo(path, groupMark.kind, 8));
+    }
     const title =
       frame.type === "host" ? hostFrameTitle(t, catalog, frame) : groupTitle(frame.group);
     const size = { width: estimateNameWidth(title), height: 16 };
@@ -493,6 +517,7 @@ export function renderSvg(
         bounds,
       ),
     );
+    if (groupMark) frameLabels.push(kindBadge(frame.x - 2, frame.y - 3, groupMark.kind, bounds));
   }
 
   // リンク(線は下、ラベルはデバイスより上に描く。キャンバスと同じ重なり)。
@@ -656,6 +681,7 @@ export function renderSvg(
     media: Media;
     look: LinkLook;
     merged: boolean;
+    diff: DiffMarkKind | undefined;
   }[] = [];
   const jumpGroups = new Map<string, { labels: (string | undefined)[]; merged: number }>();
   for (const { link, a, b, na, nb, bundle, members } of items) {
@@ -664,6 +690,10 @@ export function renderSvg(
     const cb = centerOf(nb);
     const merged = members.length > 1;
     const jump = na !== nb && jumpKey(na, nb);
+    // 差分の印(SPEC 7.8)。まとめた線・飛び先表示は、メンバーの印をまとめる
+    const linkMark = diff
+      ? combineDiffMarks(members.map((m) => diff.marks.links.get(m.link.id)?.kind))
+      : undefined;
     const route = na === nb ? undefined : routes.get(link.id);
     // 幹にまとめた線(SPEC 7.3)。根元の端のラベルは、幹の根元にまとめて出す
     const fan = route?.fan;
@@ -762,6 +792,7 @@ export function renderSvg(
           media: medias.size === 1 ? [...medias][0] : "copper",
           look: commonLook(members.map((m) => lookOf(m.link))),
           merged,
+          diff: linkMark,
         });
         const pair = key ?? "";
         const group = jumpGroups.get(pair) ?? { labels: [], merged: 1 };
@@ -775,6 +806,7 @@ export function renderSvg(
         continue;
       }
     }
+    if (linkMark) lines.push(linkHalo(path, linkMark, merged ? 13 : 10));
     if (merged) {
       // まとめた線は太くする。線の種類が混ざっていれば、銅線と同じ灰色の実線
       const medias = new Set(members.map((m) => linkMedia(m.link, t, catalog)));
@@ -902,10 +934,12 @@ export function renderSvg(
     return jumpTagLines(nodeName(partner), group?.labels ?? [], group?.merged);
   };
   const jumps = jumpLayout(jumpLines, (node, partner) => jumpTagSize(tagLines(node, partner)));
-  for (const { id, media, look, merged } of jumpItems) {
+  for (const { id, media, look, merged, diff: mark } of jumpItems) {
     for (const part of Object.values(jumps.stubs.get(id) ?? {})) {
       for (const p of part) bounds.add(p.x, p.y, p.x, p.y);
-      lines.push(`<path d="${polylinePath(part, n)}" fill="none" ${stroke(media, look, merged)}/>`);
+      const path = polylinePath(part, n);
+      if (mark) lines.push(linkHalo(path, mark, merged ? 13 : 10));
+      lines.push(`<path d="${path}" fill="none" ${stroke(media, look, merged)}/>`);
     }
   }
   // 札の枠は、札にまとめた線の色(線の種類が混ざっていれば銅線の色。色は、すべての線で同じときだけ)
@@ -950,12 +984,38 @@ export function renderSvg(
           `fill="${THEME.text}">${escapeXml(line)}</text>`,
       )
       .join("");
+    const noteMark = diff?.marks.notes.get(note.uid);
     return [
       `<rect x="${n(note.x)}" y="${n(note.y)}" width="${n(box.width)}" height="${n(box.height)}" ` +
         `rx="3" fill="${THEME.labelBg}" fill-opacity="${THEME.labelBgOpacity}"/>` +
-        text,
+        text +
+        (noteMark
+          ? boxOutline({ x: note.x, y: note.y, ...box, rx: 3 }, noteMark.kind, 6, bounds) +
+            kindBadge(note.x - 14, note.y - 12, noteMark.kind, bounds)
+          : ""),
     ];
   });
+
+  /** 機器・箱の差分の印(SPEC 7.8): 外側の枠と左上の「＋」「～」、動かしたものは左下に「↗」 */
+  const nodeMarks = (id: string, pos: Position, isBox: boolean): string => {
+    if (!diff) return "";
+    const box = isBox
+      ? { x: pos.x + (NODE_WIDTH - BRIDGE_BOX.width) / 2, y: pos.y, ...BRIDGE_BOX, rx: 6 }
+      : {
+          x: pos.x + (NODE_WIDTH - ICON_BOX) / 2,
+          y: pos.y,
+          width: ICON_BOX,
+          height: ICON_BOX,
+          rx: 12,
+        };
+    const mark = diff.marks.nodes.get(id);
+    const moved = diff.marks.moved.has(id);
+    return (
+      (mark
+        ? boxOutline(box, mark.kind, 4, bounds) + kindBadge(box.x - 9, box.y - 6, mark.kind, bounds)
+        : "") + (moved ? movedBadge(box.x - 9, box.y + box.height - 8, bounds) : "")
+    );
+  };
 
   // デバイス(角丸の箱の中のアイコンと、その下の名前)とブリッジの箱
   const nodes: string[] = [];
@@ -965,13 +1025,18 @@ export function renderSvg(
     // VNet の箱(フェーズ4-6 Q2): 下に tag(「VLAN」の表示)と subnets(「IP」の表示)
     const vnet = bridge && parseVnetKey(t, id);
     if (vnet) {
-      nodes.push(bridgeSvg(vnet.vnet, "VNet", pos, bridgeLinesOf(id), bounds));
+      nodes.push(
+        bridgeSvg(vnet.vnet, "VNet", pos, bridgeLinesOf(id), bounds) + nodeMarks(id, pos, true),
+      );
       continue;
     }
     if (bridge) {
       const info = t.devices.get(bridge.host)?.interfaces.get(bridge.bridge);
       const badgeText = info?.vlanAware ? "VLAN" : undefined;
-      nodes.push(bridgeSvg(bridge.bridge, badgeText, pos, bridgeLinesOf(id), bounds));
+      nodes.push(
+        bridgeSvg(bridge.bridge, badgeText, pos, bridgeLinesOf(id), bounds) +
+          nodeMarks(id, pos, true),
+      );
       continue;
     }
     const device = t.devices.get(id);
@@ -998,6 +1063,7 @@ export function renderSvg(
             `fill="none" stroke="${ROLE_COLORS[role]}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">` +
             `${ROLE_ICON_SVG[icon.role]}</g>`) +
         (guest ? badge(boxX + ICON_BOX, pos.y, GUEST_BADGE_TEXT[guest], bounds) : "") +
+        nodeMarks(id, pos, false) +
         label(
           nameCenter,
           name,
@@ -1024,7 +1090,10 @@ export function renderSvg(
     );
   }
 
+  // 消えたもの(前の版の位置。グループの枠と同じく、線より後ろに描く)と、図の下の凡例
+  const ghosts = diff ? ghostsSvg(diff.ghosts, bounds) : "";
   if (bounds.empty) bounds.add(0, 0, 0, 0);
+  const legend = diff ? legendSvg(diff.legend, bounds.left, bounds.bottom + 20, bounds) : "";
   const x = Math.floor(bounds.left - padding);
   const y = Math.floor(bounds.top - padding);
   const width = Math.ceil(bounds.right + padding) - x;
@@ -1036,11 +1105,13 @@ export function renderSvg(
     title +
     `<rect x="${x}" y="${y}" width="${width}" height="${height}" fill="${THEME.background}"/>` +
     `<g>${frames.join("")}</g>` +
+    (ghosts ? `<g>${ghosts}</g>` : "") +
     `<g>${lines.join("")}</g>` +
     `<g>${frameLabels.join("")}</g>` +
     `<g>${notes.join("")}</g>` +
     `<g>${nodes.join("")}</g>` +
     `<g>${linkLabels.join("")}</g>` +
+    legend +
     `</svg>\n`;
   return { svg, width, height };
 }

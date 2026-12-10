@@ -152,4 +152,34 @@ describe("exportImage", () => {
     expect(env.deps.platform.chooseExportPath).not.toHaveBeenCalled();
     expect(env.written).toEqual([]);
   });
+
+  it("差分を出しているときは、差分の印と凡例を入れて書き出す(SPEC 7.8)", async () => {
+    const env = setup("/tmp/out.svg");
+    await placed(env);
+    const withDiff = createExportCommands({
+      ...env.deps,
+      diff: () => ({
+        marks: {
+          nodes: new Map(),
+          links: new Map(),
+          groups: new Map(),
+          notes: new Map(),
+          moved: new Map(),
+        },
+        ghosts: { nodes: [], links: [], groups: [], notes: [] },
+        legend: {
+          base: "最後のコミット a1b2c3d",
+          counts: { added: 0, removed: 0, changed: 1 },
+          positions: 0,
+        },
+      }),
+    });
+    await withDiff.exportImage("svg");
+    expect(String(env.written[env.written.length - 1]?.data)).toContain(
+      "Git の差分: 最後のコミット a1b2c3d と比べて",
+    );
+    // 差分を出していなければ入れない
+    await env.commands.exportImage("svg");
+    expect(String(env.written[env.written.length - 1]?.data)).not.toContain("Git の差分");
+  });
 });

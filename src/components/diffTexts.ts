@@ -1,5 +1,6 @@
 // Git の差分表示(SPEC 7.8)の画面の文言。ステータスバーと、変更の一覧(7-5)の見出しで使う。
 
+import { commitLine } from "../core";
 import type { GitBase } from "../platform/git";
 import type { DiffUnavailableReason } from "../store";
 
@@ -27,16 +28,7 @@ export const YAML_BROKEN_NOTE = "YAML にエラーがあるため、最後に正
 export const REFRESH_STOPPED_NOTE =
   "ウィンドウに戻っても読み直しません。「差分」を押し直すと読み直します";
 
-/** コミットの日時を「2026-12-05 14:03」の形にする(作者の時刻のまま。形が合わなければそのまま) */
-export function formatCommitDate(date: string): string {
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(date);
-  return m ? `${m[1]} ${m[2]}` : date;
-}
-
-/** コミットの 1 行(「a1b2c3d 2026-12-05 14:03 件名」) */
-export function commitLine(commit: { shortSha: string; date: string; subject: string }): string {
-  return `${commit.shortSha} ${formatCommitDate(commit.date)} ${commit.subject}`;
-}
+export { commitLine, formatCommitDate } from "../core";
 
 /** 比べている相手の説明。pinned は、過去のコミットを選んでいるか */
 export function describeBase(base: GitBase, pinned = false): string {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createEmptyTopology, type DiffGhosts, parseTopology } from "../../core";
-import { testCatalog } from "../../core/testFixtures";
-import { ghostCenter, ghostFocusPoint, ghostScene } from "./ghostGeometry";
+import { ghostCenter, ghostFocusPoint, ghostScene } from "./diffGhostScene";
+import type { DiffGhosts } from "./diffGhosts";
+import { parseTopology } from "./parse";
+import { testCatalog } from "./testFixtures";
+import { createEmptyTopology } from "./topology";
 
 const ghosts: DiffGhosts = {
   nodes: [

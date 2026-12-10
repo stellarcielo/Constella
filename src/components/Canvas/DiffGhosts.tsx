@@ -10,23 +10,21 @@ import {
   DIFF_SYMBOLS,
   diffGhosts,
   diffRenames,
+  ghostScene,
   groupKindFilter,
+  type LiveNode,
   moveGhostKey,
   MOVED_SYMBOL,
   NOTE_LINE_HEIGHT,
   NOTE_PADDING,
   type Position,
   resolveLabel,
-} from "../../core";
-import { marksFor, useDiff, useTopology, useUi } from "../../store";
-import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH } from "./DeviceNode";
-import {
-  ghostScene,
-  type LiveNode,
   type SceneGroup,
   type SceneNode,
   type SceneNote,
-} from "./ghostGeometry";
+} from "../../core";
+import { marksFor, useDiff, useTopology, useUi } from "../../store";
+import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH } from "./DeviceNode";
 import type { CanvasNode } from "./nodes";
 
 export function DiffGhosts() {

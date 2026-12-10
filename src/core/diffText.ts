@@ -39,6 +39,26 @@ export function otherChangesMessage(sections: readonly OtherSection[]): string {
   return `一覧のほかにも変更があります(${otherSectionNames(sections)})`;
 }
 
+/** コミットの日時を「2026-12-05 14:03」の形にする(作者の時刻のまま。形が合わなければそのまま) */
+export function formatCommitDate(date: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(date);
+  return m ? `${m[1]} ${m[2]}` : date;
+}
+
+/** コミットの 1 行(「a1b2c3d 2026-12-05 14:03 件名」) */
+export function commitLine(commit: { shortSha: string; date: string; subject: string }): string {
+  return `${commit.shortSha} ${formatCommitDate(commit.date)} ${commit.subject}`;
+}
+
+/** 比べた相手の名前(「最後のコミット a1b2c3d …」「選んだコミット …」「開いたときの内容」) */
+export function diffBaseLabel(
+  base: { kind: "commit"; shortSha: string; date: string; subject: string } | { kind: "opened" },
+  pinned: boolean,
+): string {
+  if (base.kind === "opened") return "開いたときの内容";
+  return `${pinned ? "選んだコミット" : "最後のコミット"} ${commitLine(base)}`;
+}
+
 /** ツールチップの、変わった項目の前に置く行 */
 export const DIFF_TOOLTIP_HEADER = "前のコミットから:";
 

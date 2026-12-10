@@ -15,6 +15,7 @@ import {
 } from "../store";
 import { createEditCommands } from "./edit";
 import { createExportCommands } from "./export";
+import { diffForExport } from "./exportDiff";
 import { createFileCommands } from "./files";
 import { createGhostPlacement } from "./ghostPlacement";
 import { createGitDiffCommands } from "./gitDiff";
@@ -94,6 +95,8 @@ export const exportCommands = createExportCommands({
   rasterize: rasterizeSvg,
   showError,
   choosePdfPage,
+  diff: () =>
+    diffForExport(diffStore.getState(), topologyStore.getState(), uiStore.getState().view),
 });
 
 /** Git の差分表示(SPEC 7.8)の切り替えと読み直し */

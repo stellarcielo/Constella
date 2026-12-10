@@ -1,24 +1,26 @@
-// ゴースト(消えたもの。SPEC 7.8)を描く位置。キャンバスのゴーストの層と、変更の一覧(消えた行から移るとき)で使う。
+// ゴースト(消えたもの。SPEC 7.8)を描く位置。キャンバスのゴーストの層と、変更の一覧(消えた行から移るとき)と、
+// 書き出し(差分の印を入れるとき)で使う。
 // 画面に頼らない関数にして、単体テストで確かめる。
 
+import { BRIDGE_BOX } from "./bridges";
+import { renamedNodeId } from "./diff";
 import {
-  type AddedNode,
-  BRIDGE_BOX,
   type DiffGhosts,
   type GhostLink,
   ghostPosition,
-  type Group,
-  groupFrames,
-  noteBoxSize,
-  noteFontSize,
-  noteLines,
   type PlacedGhostNode,
   placeGhosts,
-  type Position,
-  renamedNodeId,
-  type Topology,
-} from "../../core";
-import { DEVICE_ICON_BOX, DEVICE_NODE_WIDTH } from "./DeviceNode";
+  type AddedNode,
+} from "./diffGhosts";
+import { DEVICE_BOX, groupFrames } from "./groupFrames";
+import { noteBoxSize, noteFontSize, noteLines } from "./notes";
+import type { Group, Position, Topology } from "./types";
+
+/** 機器の幅とアイコンの箱の大きさ(キャンバスの .device-node と書き出しと同じ) */
+export const GHOST_NODE_WIDTH = DEVICE_BOX.width;
+export const GHOST_ICON_BOX = 52;
+const DEVICE_NODE_WIDTH = GHOST_NODE_WIDTH;
+const DEVICE_ICON_BOX = GHOST_ICON_BOX;
 
 /** 今の図のノード(線の端): 左上の位置、線をつなぐ中心と、隠しているか */
 export interface LiveNode {

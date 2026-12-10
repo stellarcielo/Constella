@@ -1,4 +1,5 @@
 // 図を SVG / PNG / PDF に書き出す(フェーズ2-4・SPEC 10 章)。SVG は core の renderSvg で作り、PNG はそれを画像にする。
+// Git の差分を出しているときは、差分の印と凡例も入れる(SPEC 7.8)。
 // PDF は、先に用紙と向きを選んでもらい(choosePdfPage)、用紙に合わせた SVG(pdfPageSvg)を OS の側で PDF にする。
 
 import {
@@ -7,6 +8,7 @@ import {
   type MediaColors,
   type PdfPageOptions,
   pdfPageSvg,
+  type RenderDiff,
   renderSvg,
 } from "../core";
 import { basename, type ImageFormat, type Platform } from "../platform/types";
@@ -46,6 +48,8 @@ export interface ExportCommandDeps {
   showError(title: string, message: string, details?: string[]): Promise<void>;
   /** PDF の用紙と向きを選んでもらう(SPEC 10 章)。キャンセルなら null */
   choosePdfPage(): Promise<PdfPageOptions | null>;
+  /** 書き出しに入れる Git の差分(差分を出しているときだけ。SPEC 7.8) */
+  diff?(): RenderDiff | undefined;
 }
 
 export interface ExportCommands {
@@ -86,6 +90,8 @@ export function createExportCommands(deps: ExportCommandDeps): ExportCommands {
         fallbackPositions,
         iconImages: deps.iconImages(),
         mediaColors: deps.mediaColors(),
+        // 差分を出しているときは、画面と同じく差分の印と凡例を入れる
+        diff: deps.diff?.(),
       });
       try {
         if (format === "svg") await platform.writeTextFile(path, svg);
