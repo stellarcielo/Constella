@@ -1,12 +1,30 @@
 // CLI のコマンド(SPEC 11 章)。validate は図を確かめて問題を出し、render は SVG を書き出し、
-// mcp は MCP サーバーとして動く。ファイルの読み書きと出力は CliDeps から使う(テストで差し替えられるように)。
-// 戻り値は終了コード。
+// diff は 2 つの版(ファイルどうし、またはファイルと Git のコミット)を比べ、mcp は MCP サーバーとして動く。
+// ファイルの読み書き・Git・出力は CliDeps から使う(テストで差し替えられるように)。戻り値は終了コード。
 
 import { parseArgs } from "node:util";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { type MediaColors, VIEW_LAYERS, type ViewLayer } from "../core";
+import {
+  diffBaseLabel,
+  diffCountsLine,
+  diffEntryLine,
+  expandIfName,
+  layoutChangeCount,
+  type MediaColors,
+  otherChangesMessage,
+  VIEW_LAYERS,
+  type ViewLayer,
+} from "../core";
+import type { GitBaselineResult, GitUnavailableReason } from "../platform/git";
 import type { CliCatalog } from "./catalog";
-import { checkDiagram, diagramSvg, isViewLayer, issueLine, type PlacedIssue } from "./diagram";
+import {
+  checkDiagram,
+  compareDiagrams,
+  diagramSvg,
+  isViewLayer,
+  issueLine,
+  type PlacedIssue,
+} from "./diagram";
 import { createMcpServer } from "./mcp";
 
 /** 終了コード: エラーなし、図にエラーがある、使い方の間違い・ファイルが読めない */
@@ -34,6 +52,11 @@ export interface CliDeps {
    * (読めないときは標準エラー出力に知らせる)
    */
   mediaColors(): Promise<MediaColors>;
+  /**
+   * Git のコミット(revision。省けば最後のコミット)のときの、ファイルの中身を読む(diff --git)。
+   * revision はコミット ID・ブランチ名・HEAD~1 などの書き方
+   */
+  gitBaseline(file: string, revision?: string): Promise<GitBaselineResult>;
   /** MCP サーバーを標準入出力につなぐ */
   serveMcp(server: McpServer): Promise<void>;
 }
@@ -53,6 +76,36 @@ const VALIDATE_OPTIONS = {
   json: { type: "boolean" },
   strict: { type: "boolean" },
 } as const;
+
+const DISPLAY_OPTIONS = {
+  layer: { type: "string" },
+  "long-names": { type: "boolean" },
+  "no-if-labels": { type: "boolean" },
+  "no-guests": { type: "boolean" },
+  "no-groups": { type: "boolean" },
+  "merge-links": { type: "boolean" },
+  "link-ids": { type: "boolean" },
+  "no-settings": { type: "boolean" },
+} as const;
+
+const DIFF_OPTIONS = {
+  ...COMMON_OPTIONS,
+  ...DISPLAY_OPTIONS,
+  output: { type: "string", short: "o" },
+  json: { type: "boolean" },
+  git: { type: "boolean" },
+  "ignore-layout": { type: "boolean" },
+} as const;
+
+/** Git を使えないときの文(SPEC 7.8 の「使えないとき」と同じ。CLI ではコミットを選べるので少し変える) */
+export const GIT_REASON_TEXTS: Record<GitUnavailableReason, string> = {
+  "no-git": "Git が見つかりません",
+  "not-repo": "Git のリポジトリの中のファイルではありません",
+  "no-commits": "まだコミットがありません",
+  "not-in-commit": "そのコミットにこのファイルはありません",
+  lfs: "Git LFS のファイルは比べられません",
+  error: "Git の読み出しに失敗しました",
+};
 
 const RENDER_OPTIONS = {
   ...COMMON_OPTIONS,
@@ -75,6 +128,8 @@ export function helpText(deps: Pick<CliDeps, "version" | "defaultDirs">): string
   constella render <ファイル> [-o <出力.svg>] [--layer all|l1|l2|l3] [--long-names]
                    [--no-if-labels] [--no-guests] [--no-groups] [--merge-links]
                    [--link-ids] [--no-settings]
+  constella diff <前のファイル> <今のファイル> [--json] [-o <出力.svg>] [--ignore-layout]
+  constella diff <ファイル> --git [<コミット>] [--json] [-o <出力.svg>] [--ignore-layout]
   constella mcp
 
 validate  図を確かめ、問題を「ファイル:行:桁: error / warning: メッセージ」の形で出す
@@ -92,6 +147,12 @@ render    図を SVG にする(-o を省くと標準出力に出す)
   --link-ids         リンクID(リンクの id)を線の真ん中に描く
   --no-settings      アプリの設定の線の色を使わず、既定の色で描く
                      (設定: ${deps.defaultDirs.settings})
+diff      2 つの版を比べ、増えた・消えた・変わったもの(アプリの変更の一覧と同じ行)と件数を出す
+  --git              ファイルと、Git のコミット(省けば最後のコミット)の版を比べる
+  --json             結果を JSON で出す
+  -o, --output       差分の印と凡例を入れた SVG を書き出す(render の表示のオプションも使える)
+  --ignore-layout    位置(座標・ラベルの位置・曲げた線など)の変更を数えない
+  終了コード: 0 = 変更なし、1 = 変更あり、2 = 使い方の間違い・ファイルや Git を読めない
 mcp       MCP サーバーとして動く(標準入出力でやり取りする。AI アシスタントに登録して使う)
 
 共通のオプション:
@@ -146,6 +207,41 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
         }
         return await render(positionals[0], { ...values, layer }, sourceOf(values), deps);
       }
+      case "diff": {
+        const { values, positionals } = parse(rest, DIFF_OPTIONS);
+        if (values.help) {
+          deps.stdout(helpText(deps));
+          return EXIT.ok;
+        }
+        const layer = values.layer ?? "all";
+        if (!isViewLayer(layer)) {
+          throw new UsageError(`--layer は ${VIEW_LAYERS.join("・")} のどれかにしてください`);
+        }
+        if (values.git) {
+          if (positionals.length < 1 || positionals.length > 2) {
+            throw new UsageError("--git では、ファイルを 1 つ(とコミット)を指定してください");
+          }
+          const [file = "", revision] = positionals;
+          return await diff(
+            { kind: "git", file, revision },
+            { ...values, layer },
+            sourceOf(values),
+            deps,
+          );
+        }
+        if (positionals.length !== 2) {
+          throw new UsageError(
+            "比べる 2 つのファイル(前のファイルと今のファイル)を指定してください",
+          );
+        }
+        const [beforeFile = "", afterFile = ""] = positionals;
+        return await diff(
+          { kind: "files", before: beforeFile, after: afterFile },
+          { ...values, layer },
+          sourceOf(values),
+          deps,
+        );
+      }
       case "mcp": {
         const { values, positionals } = parse(rest, COMMON_OPTIONS);
         if (values.help) {
@@ -168,10 +264,10 @@ export async function runCli(args: readonly string[], deps: CliDeps): Promise<nu
 }
 
 /** 引数を読む。知らないオプション・値の無いオプションは UsageError にする */
-function parse<T extends typeof COMMON_OPTIONS | typeof VALIDATE_OPTIONS | typeof RENDER_OPTIONS>(
-  args: readonly string[],
-  options: T,
-) {
+function parse<
+  T extends
+    typeof COMMON_OPTIONS | typeof VALIDATE_OPTIONS | typeof RENDER_OPTIONS | typeof DIFF_OPTIONS,
+>(args: readonly string[], options: T) {
   try {
     return parseArgs({ args: [...args], options, allowPositionals: true, strict: true });
   } catch (e) {
@@ -318,4 +414,124 @@ async function render(
     return EXIT.usage;
   }
   return EXIT.ok;
+}
+
+type DiffTarget =
+  | { kind: "files"; before: string; after: string }
+  | { kind: "git"; file: string; revision?: string };
+
+/** 2 つの版を比べる(SPEC 11 章)。終了コードは diff コマンドと同じ(0 = 変更なし、1 = 変更あり、2 = 間違い) */
+async function diff(
+  target: DiffTarget,
+  options: {
+    output?: string;
+    json?: boolean;
+    "ignore-layout"?: boolean;
+    layer: ViewLayer;
+    "long-names"?: boolean;
+    "no-if-labels"?: boolean;
+    "no-guests"?: boolean;
+    "no-groups"?: boolean;
+    "merge-links"?: boolean;
+    "link-ids"?: boolean;
+    "no-settings"?: boolean;
+  },
+  source: ModelSource,
+  deps: CliDeps,
+): Promise<number> {
+  const afterFile = target.kind === "files" ? target.after : target.file;
+  const read = async (file: string) => {
+    try {
+      return await deps.readText(file);
+    } catch (e) {
+      deps.stderr(`constella: ${file}: ファイルを読めません: ${reason(e)}\n`);
+      return undefined;
+    }
+  };
+  const afterText = await read(afterFile);
+  if (afterText === undefined) return EXIT.usage;
+  let beforeText: string | undefined;
+  let base: string;
+  let beforeLabel: string;
+  if (target.kind === "files") {
+    beforeText = await read(target.before);
+    base = target.before;
+    beforeLabel = target.before;
+  } else {
+    const result = await deps.gitBaseline(target.file, target.revision);
+    if (result.status !== "ok") {
+      const why =
+        result.status === "unchanged"
+          ? GIT_REASON_TEXTS.error
+          : `${GIT_REASON_TEXTS[result.status]}${result.detail ? `(${result.detail})` : ""}`;
+      deps.stderr(`constella: ${target.file}: ${why}\n`);
+      return EXIT.usage;
+    }
+    beforeText = result.text;
+    base =
+      result.base.kind === "commit"
+        ? diffBaseLabel(result.base, target.revision !== undefined && target.revision !== "HEAD")
+        : "開いたときの内容";
+    beforeLabel = `${target.file}(${base})`;
+  }
+  if (beforeText === undefined) return EXIT.usage;
+
+  const models = await deps.catalog(source);
+  reportModelProblems(models, deps);
+  const { catalog } = models;
+  const longNames = options["long-names"] ?? false;
+  const compared = compareDiagrams(beforeText, afterText, catalog, {
+    ignoreLayout: options["ignore-layout"],
+    ifName: longNames ? expandIfName : undefined,
+  });
+  if (!compared.ok) {
+    const label = compared.side === "before" ? beforeLabel : afterFile;
+    for (const issue of compared.issues) deps.stderr(`${issueLine(label, issue)}\n`);
+    deps.stderr(`constella: ${label} は YAML として読めないので、比べられません\n`);
+    return EXIT.usage;
+  }
+  const { diff: result, entries, counts } = compared;
+  if (options.json) {
+    const json = {
+      before: base,
+      after: afterFile,
+      counts,
+      positions: layoutChangeCount(result.layout),
+      changes: entries.map(({ kind, what, name, details }) => ({ kind, what, name, details })),
+      otherSections: result.otherSections,
+      diff: result,
+    };
+    deps.stdout(`${JSON.stringify(json, null, 2)}\n`);
+  } else {
+    for (const entry of entries) deps.stdout(`${diffEntryLine(entry)}\n`);
+    if (result.otherSections.length > 0) {
+      deps.stdout(`${otherChangesMessage(result.otherSections)}\n`);
+    }
+    deps.stdout(compared.changed ? `${diffCountsLine(counts, result)}\n` : "変更はありません\n");
+  }
+  if (options.output !== undefined) {
+    const { svg } = await diagramSvg(
+      compared.after,
+      catalog,
+      {
+        layer: options.layer,
+        longIfNames: longNames,
+        showIfLabels: !options["no-if-labels"],
+        showGuests: !options["no-guests"],
+        showGroups: !options["no-groups"],
+        mergeLinks: options["merge-links"] ?? false,
+        showLinkIds: options["link-ids"] ?? false,
+        iconImages: await deps.iconImages(source),
+        mediaColors: options["no-settings"] ? {} : await deps.mediaColors(),
+      },
+      { before: compared.before, diff: result, base },
+    );
+    try {
+      await deps.writeText(options.output, svg);
+    } catch (e) {
+      deps.stderr(`constella: ${options.output} に書き出せません: ${reason(e)}\n`);
+      return EXIT.usage;
+    }
+  }
+  return compared.changed ? EXIT.problems : EXIT.ok;
 }

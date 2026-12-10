@@ -45,7 +45,7 @@
 - 各ライブラリはプロジェクト作成時点の最新安定版を使う。
 - Rust 側は最小限にする(ファイル入出力・ダイアログは Tauri 公式プラグイン `fs` / `dialog` を利用)。ロジックは基本的に TypeScript 側に置く。
   - 例外: PDF への書き出し(10 章)で、SVG を PDF にする変換だけを Rust 側(`svg2pdf`)で行う(OS の字を埋め込むため)。
-  - 例外: Git の差分表示(7.8)で、開いているファイルの前のコミットの版を読むために、Tauri 公式の `shell` プラグインで git を動かす。許すのは、読むだけの決まった形のコマンド(HEAD を調べる・そのコミットの情報・そのコミットのファイルの中身)と `xcode-select -p` だけ。許可は macOS 用の capability(`capabilities/git.json`)に分けて書く。
+  - 例外: Git の差分表示(7.8)で、開いているファイルの前のコミットの版を読むために、Tauri 公式の `shell` プラグインで git を動かす。許すのは、読むだけの決まった形のコマンド(HEAD を調べる・そのコミットの情報・そのコミットのファイルの中身・そのファイルを変えたコミットの一覧)と `xcode-select -p` だけ。許可は macOS 用の capability(`capabilities/git.json`)に分けて書く。
 - OS 固有の処理を書く場合は必ず抽象化し、Windows / Linux 対応を妨げないこと。
 - macOS 版は、Apple Silicon・Intel の両方で動くユニバーサル版を、DMG で GitHub Releases に配布する。対応は macOS 13.3 以降。署名は簡易署名(ad-hoc。Apple の Developer ID による署名・公証はしない)。
 - CLI と MCP サーバーの `constella.mjs`(11 章)も、同じ Release に載せる。
@@ -1041,7 +1041,7 @@ icons:
   - 公開 URL: `https://raw.githubusercontent.com/stellarcielo/Constella/main/schema/constella.schema.json`
   - ファイルの先頭に `# yaml-language-server: $schema=<公開 URL>` を書くと、対応エディタ(VS Code の YAML 拡張機能など)で補完と検証が効く。
 - `examples/` にサンプルトポロジを数個置く(小規模ラボ、2層スイッチ網、冗長構成+LAG、Proxmox VE)。
-- CLI(コマンドライン)で、図を確かめて SVG にできる。MCP サーバーとしても動き、AI から直接、検証・描画できる(下記)。そのため、**モデル・パース・検証・レイアウトのロジックは React に依存しない純粋な TypeScript モジュールとして分離**しておくこと。
+- CLI(コマンドライン)で、図を確かめて SVG にし、2 つの版を比べられる。MCP サーバーとしても動き、AI から直接、検証・描画・比較できる(下記)。そのため、**モデル・パース・検証・レイアウトのロジックは React に依存しない純粋な TypeScript モジュールとして分離**しておくこと。
 
 ### CLI
 - Node.js(20 以降)で動く 1 ファイル `constella.mjs`(依存する部品と組み込みのモデルを含む)。GitHub Releases に、アプリと一緒に載せる(ファイル名に版は付けない)。リポジトリでは `npm run build:cli` で `dist-cli/constella.mjs` を作る。`npm run cli -- <引数>` でも動かせる。
@@ -1055,24 +1055,32 @@ icons:
   - 線の色は、アプリの設定(6.1 の `settings.json` の線の色)に合わせる。`--no-settings` で使わず、既定の色にする(誰の環境でも同じ SVG にしたいとき)。設定のファイルが読めないときは、標準エラー出力で知らせて既定の色にする。
   - 図にエラーがあっても描き、エラーの件数を標準エラー出力で知らせる。YAML として読めないときは描かない。
   - PNG は、まだ作れない。
+- `constella diff <前のファイル> <今のファイル>`・`constella diff <ファイル> --git [<コミット>]`: 2 つの版を比べる(アプリの Git の差分表示 7.8 と同じ。名前の変更・つなぎ替えも見分け、座標の無い機器は自動で並べる)。
+  - `--git` は、ファイルと、Git のコミット(コミット ID・ブランチ名・`HEAD~1` などの書き方。省けば最後のコミット)の版を比べる。git は PATH にあるものを、アプリと同じ読むだけのコマンドと決まった設定で動かす。
+  - 出力は、変更の一覧と同じ行(`＋ 機器 web2`・`～ 機器 rt1  label: Edge → Core`・`− リンク …`・`↗ 位置 srv1  位置: (100, 380) → (-40, 300)`)を 1 行ずつと、最後に件数の行(「増えた 1・消えた 1・変わった 1・位置 1」。変更が無ければ「変更はありません」)。一覧に出せない変更(知らない項目など)は「一覧のほかにも変更があります(…)」と添える。
+  - `--json` なら、`{ before, after, counts, positions, changes: [{ kind, what, name, details }], otherSections, diff }`(diff は差分の結果そのもの)を出す。
+  - `-o <出力.svg>` なら、差分の印と凡例を入れた SVG(7.8 の書き出しと同じ)も書く。render の表示のオプションも使える。凡例の比べた相手は、前のファイルの名前か、「最後のコミット …」「選んだコミット …」。
+  - `--ignore-layout` なら、位置(座標・ラベルの位置・曲げた線・飛び先表示・線の形)の変更を数えない。
+  - 終了コードは `diff` コマンドと同じ: 0 = 変更なし、1 = 変更あり(位置だけの変更も)、2 = 使い方の間違い・ファイルや Git を読めない・YAML として読めない。
 - 共通: アプリと同じフォルダ(5.2。macOS は `~/Library/Application Support/Constella`、Windows は `%APPDATA%\Constella`、そのほかは `$XDG_DATA_HOME/Constella`)のユーザーモデルとアイコンの画像を読む。`--models <フォルダ>`・`--icons <フォルダ>` で変え、`--no-user-models` で組み込みのモデルだけにする。読めないユーザーモデルは、標準エラー出力で知らせて使わない。
 - `--help`・`--version`。
-- 終了コード: 0 = エラーなし(警告はあってよい)、1 = 図にエラーがある(`--strict` では警告も)・YAML として読めない(render)、2 = 使い方の間違い・ファイルが読めない・書き出せない。
+- 終了コード: 0 = エラーなし(警告はあってよい)、1 = 図にエラーがある(`--strict` では警告も)・YAML として読めない(render)、2 = 使い方の間違い・ファイルが読めない・書き出せない(diff は上のとおり)。
 
 ### MCP サーバー
 - `constella mcp` で、MCP(AI アシスタントに道具を渡すための決まり)のサーバーとして動く。標準入出力でやり取りし、相手が標準入力を閉じると終わる。
   - 登録の例(Claude Code): `claude mcp add constella -- node <フォルダ>/constella.mjs mcp`
   - CLI の共通のオプション(`--models`・`--icons`・`--no-user-models`)が使える。ユーザーモデルとアイコンの画像は、ツールを使うたびに読み直す(サーバーを動かしたまま、アプリでモデルを足せる)。読めないユーザーモデルは、ツールの結果の中で知らせる。
-  - 使い方の説明(図を書く前にモデルと書き方を調べる → validate で確かめる → render で描く)を、AI に渡す。
+  - 使い方の説明(図を書く前にモデルと書き方を調べる → validate で確かめる → render で描く → 書き換えたら diff で前の版と比べる)を、AI に渡す。
 - ツール:
   - `validate`: 図を確かめる。問題を位置の順に `名前:行:桁: error|warning: メッセージ` の形で返し、最後に件数を返す(名前はファイルのパス。文字列で渡されたら `yaml`)。
   - `render`: 図を SVG にする。`output` を渡すとその `.svg` のファイルに書き(ほかの拡張子は断る)、省くと SVG の文字列を返す。表示は `layer`・`longIfNames`・`showIfLabels`・`showGuests`・`showGroups`・`mergeLinks`・`showLinkIds`(CLI の render と同じ)。線の色は、いつもアプリの設定(6.1)に合わせる(使うたびに読み直す)。図にエラーがあっても描いて知らせ、YAML として読めないときは描かない。
+  - `diff`: 前の版と今の版を比べる(CLI の diff と同じ行と件数を返す)。今の版は `yaml` か `path`、前の版は `beforeYaml`・`beforePath`・`git`(`path` のファイルの Git のコミット。`HEAD` など)のどれか 1 つ。`output` を渡すと、差分の印と凡例を入れた `.svg` を書く(ほかの拡張子は断る)。`ignoreLayout`・`longIfNames` も使える。
   - `list_models`: 使えるモデル(組み込みとユーザーモデル)の一覧(ID・メーカー・名前・役割・ポートの数・フレキシブルか・ゲストか)。
   - `get_model`: モデルの役割とポート(IF 名・種別・速度)。
   - `get_schema`: JSON Schema。`get_example`: examples の図(名前を省くと、名前と説明の一覧)。
 - 図は `yaml`(YAML の文字列)か `path`(ファイルのパス。相対パスはサーバーの作業フォルダから)の、どちらか一方で渡す。
 - リソース: `constella://schema`(JSON Schema)、`constella://examples/<名前>`(examples の図)。
-- 図の YAML は書き換えない。ファイルに書くのは `render` の `.svg` だけ。
+- 図の YAML は書き換えない。ファイルに書くのは `render` と `diff` の `.svg` だけ。
 
 ---
 
@@ -1166,7 +1174,7 @@ icons:
     - [x] 7-10d 位置(動かした機器・箱、ラベルの位置・曲げた線・飛び先表示の札・線の形)
   - [x] 7-11 比べるコミットを選ぶ
   - [x] 7-12 書き出しへの差分の印
-  - [ ] 7-13 CLI・MCP の diff
+  - [x] 7-13 CLI・MCP の diff
 - Windows / Linux ビルドとインストーラ
 - [x] CLI(11 章)
 - [x] MCP サーバー(11 章)

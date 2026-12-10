@@ -52,7 +52,7 @@ export const GIT_ENV: Readonly<Record<string, string>> = {
 };
 
 /** どのコマンドにも付ける設定(リポジトリの設定の fsmonitor やネットワークへの接続を止める) */
-const SAFE_OPTIONS = [
+export const SAFE_OPTIONS: readonly string[] = [
   "-c",
   "core.fsmonitor=false",
   "-c",
@@ -112,6 +112,23 @@ export function gitArgs(step: GitStep, dir: string, sha = "", file = ""): string
         `./${file}`,
       ];
   }
+}
+
+/**
+ * コミットの書き方(ブランチ名・HEAD~1 など)をコミット ID にする引数(CLI の diff --git だけで使う。
+ * アプリの許可の形には無い)
+ */
+export function revParseArgs(dir: string, revision: string): string[] {
+  return [
+    ...SAFE_OPTIONS,
+    "-C",
+    dir,
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    "--end-of-options",
+    `${revision}^{commit}`,
+  ];
 }
 
 /** パスのフォルダとファイル名(/ と \ のどちらでも区切る) */
@@ -210,10 +227,22 @@ export interface GitAccess {
   readHistory(filePath: string): Promise<GitHistoryResult>;
 }
 
-export function createGitAccess(run: GitRun, options: { timeoutMs?: number } = {}): GitAccess {
+export function createGitAccess(
+  run: GitRun,
+  options: {
+    timeoutMs?: number;
+    /**
+     * 動かす git を決めておく(xcode-select -p を使わない)。CLI は PATH の git を使うので、run の側で
+     * 形の名前に関係なく git を動かす
+     */
+    program?: GitProgram;
+    /** フォルダの書き方を問わない(Tauri の許可の形に合わせなくてよい CLI。改行などは断る) */
+    anyPlace?: boolean;
+  } = {},
+): GitAccess {
   const timeoutMs = options.timeoutMs ?? GIT_TIMEOUT_MS;
   // xcode-select -p で選んだ git(見つかったときだけ、アプリを動かしている間覚えておく)
-  let program: GitProgram | undefined;
+  let program: GitProgram | undefined = options.program;
 
   const exec = (shape: GitShape, args: string[]) => withTimeout(run(shape, args), timeoutMs);
 
@@ -239,7 +268,10 @@ export function createGitAccess(run: GitRun, options: { timeoutMs?: number } = {
   /** ファイルの場所(Git に渡せる形でなければ undefined) */
   function placeOf(filePath: string): { dir: string; file: string } | undefined {
     const { dir, file } = splitPath(filePath);
-    if (!matches(GIT_VALIDATORS.dir, dir) || file === "" || /[\n\r\0]/.test(file)) return undefined;
+    const placeOk = options.anyPlace
+      ? dir !== "" && !/[\n\r\0]/.test(dir)
+      : matches(GIT_VALIDATORS.dir, dir);
+    if (!placeOk || file === "" || /[\n\r\0]/.test(file)) return undefined;
     return { dir, file };
   }
   const BAD_PLACE = { status: "error", detail: "このファイルの場所では Git を使えません" } as const;

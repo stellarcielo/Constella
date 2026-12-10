@@ -28,7 +28,7 @@ export interface RenderDiff {
 
 /** 図の下に付ける凡例 */
 export interface DiffLegend {
-  /** 比べた相手(「最後のコミット a1b2c3d 2026-12-05 14:03 件名」) */
+  /** 比べた相手(「最後のコミット a1b2c3d 2026-12-05 14:03 件名」、CLI でファイルどうしならファイル名) */
   base: string;
   counts: DiffCounts;
   /** 位置の変更の数(件数には入れない) */
@@ -208,7 +208,7 @@ export function legendSvg(
   const countText =
     `増えた ${counts.added}・消えた ${counts.removed}・変わった ${counts.changed}` +
     (legend.positions > 0 ? `・位置 ${legend.positions}` : "");
-  const lines = [`Git の差分: ${legend.base} と比べて`, countText];
+  const lines = [`${legend.base} と比べた差分`, countText];
   const keys: { symbol: string; color: string; text: string; filled: boolean }[] = [
     { symbol: DIFF_SYMBOLS.added, color: DIFF_COLORS.added, text: "増えた", filled: true },
     { symbol: DIFF_SYMBOLS.changed, color: DIFF_COLORS.changed, text: "変わった", filled: true },

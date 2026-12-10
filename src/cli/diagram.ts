@@ -1,8 +1,28 @@
-// 図を確かめる・SVG にする(SPEC 11 章)。CLI のコマンドと MCP サーバーで同じ処理を使う。
+// 図を確かめる・SVG にする・2 つの版を比べる(SPEC 11 章)。CLI のコマンドと MCP サーバーで同じ処理を使う。
 
 import {
   allBridges,
+  type DiffEntry,
+  diffCounts,
+  type DiffCounts,
+  diffEntries,
+  diffFromText,
+  diffGhosts,
+  ghostsToPlace,
+  diffMarks,
+  diffRenames,
+  ghostCenter,
+  ghostScene,
+  groupKindFilter,
   type Issue,
+  type LayoutDiff,
+  layoutChangeCount,
+  placeGhostPositions,
+  type Position,
+  renamedNodeId,
+  resolveBridgeKey,
+  resolveGuest,
+  type TopologyDiff,
   LAYER_PRESETS,
   lineColumn,
   type MediaColors,
@@ -80,11 +100,20 @@ export interface DiagramSvgOptions {
   mediaColors: MediaColors;
 }
 
-/** 図を SVG にする(アプリの書き出しと同じ) */
+/** 印を付けて描く差分(diagramSvg の diff) */
+export interface DiagramDiff {
+  before: Topology;
+  diff: TopologyDiff;
+  /** 凡例の、比べた相手 */
+  base: string;
+}
+
+/** 図を SVG にする(アプリの書き出しと同じ)。diff を渡すと、差分の印・消えたもの・凡例も描く(SPEC 7.8) */
 export async function diagramSvg(
   t: Topology,
   catalog: ModelCatalog,
   options: DiagramSvgOptions,
+  diff?: DiagramDiff,
 ): Promise<RenderedSvg> {
   // 座標の無いデバイスとブリッジは、アプリで開いたときと同じく自動で並べる(SPEC 9 章)
   const missing = [...t.devices.keys(), ...allBridges(t).map((b) => b.key)].filter(
@@ -95,6 +124,11 @@ export async function diagramSvg(
       ? await placeMissing(t, catalog, missing, (id) => t.layout.get(id))
       : undefined;
   const layer = LAYER_PRESETS[options.layer];
+  const showGuests = layer.showGuests && options.showGuests;
+  const showGroups = layer.showGroups && options.showGroups;
+  const positionOf = (id: string) => t.layout.get(id) ?? fallbackPositions?.get(id);
+  const rendered =
+    diff && (await renderDiffFor(t, catalog, diff, positionOf, { showGuests, showGroups, layer }));
   return renderSvg(t, catalog, {
     ...layer,
     showIfLabels: layer.showIfLabels && options.showIfLabels,
@@ -106,5 +140,121 @@ export async function diagramSvg(
     fallbackPositions,
     iconImages: options.iconImages,
     mediaColors: options.mediaColors,
+    ...(rendered && { diff: rendered }),
   });
+}
+
+/** 差分の印・消えたもの(座標の無いものは、アプリと同じく自動で並べる)・凡例を集める */
+async function renderDiffFor(
+  t: Topology,
+  catalog: ModelCatalog,
+  { before, diff, base }: DiagramDiff,
+  positionOf: (id: string) => Position | undefined,
+  view: { showGuests: boolean; showGroups: boolean; layer: (typeof LAYER_PRESETS)[ViewLayer] },
+) {
+  const marks = diffMarks(diff, before, t);
+  const ghosts = diffGhosts(diff, before, t, catalog);
+  const renames = diffRenames(diff);
+  /** 前の版のノードの、今の図での位置(今もあれば) */
+  const current = (oldId: string) => {
+    const id = renamedNodeId(oldId, renames);
+    const live = t.devices.has(id) ? id : resolveBridgeKey(t, id);
+    return live === undefined ? undefined : positionOf(live);
+  };
+  const occupied = [...t.devices.keys(), ...allBridges(t).map((b) => b.key)].flatMap((id) => {
+    const p = positionOf(id);
+    return p ? [p] : [];
+  });
+  const ids = ghostsToPlace(ghosts, before, new Map());
+  const placed =
+    ids.length > 0
+      ? await placeGhostPositions(
+          ids,
+          before,
+          catalog,
+          (id) => before.layout.get(id) ?? current(id),
+          occupied,
+        )
+      : new Map<string, Position>();
+  const hidden = (id: string) => {
+    if (view.showGuests) return false;
+    const device = t.devices.get(id);
+    return device ? resolveGuest(device, catalog) !== undefined : true;
+  };
+  const scene = ghostScene({
+    ghosts,
+    before,
+    placed,
+    live: (id) => {
+      const position = positionOf(id);
+      const kind = t.devices.has(id) ? "device" : "bridge";
+      return position && { position, center: ghostCenter(kind, position), hidden: hidden(id) };
+    },
+    added: [...marks.nodes]
+      .filter(([, mark]) => mark.kind === "added")
+      .map(([id]) => ({
+        id,
+        kind: t.devices.has(id) ? ("device" as const) : ("bridge" as const),
+        position: positionOf(id),
+      })),
+    showGuests: view.showGuests,
+    renames,
+    groupVisible: view.showGroups ? groupKindFilter(view.layer.groupKinds) : () => false,
+  });
+  return {
+    marks,
+    ghosts: scene,
+    legend: { base, counts: diffCounts(diff), positions: layoutChangeCount(diff.layout) },
+  };
+}
+
+/** 位置の差分を数えない(--ignore-layout) */
+const NO_LAYOUT: LayoutDiff = { moved: [], labels: 0, bends: 0, jumps: 0 };
+
+/** 2 つの版を比べた結果 */
+export type ComparedDiagrams =
+  | {
+      ok: true;
+      before: Topology;
+      after: Topology;
+      diff: TopologyDiff;
+      entries: DiffEntry[];
+      counts: DiffCounts;
+      /** 変更があるか(一覧に出すもの・位置・知らない項目のどれか) */
+      changed: boolean;
+    }
+  /** どちらかの版が YAML として読めない */
+  | { ok: false; side: "before" | "after"; issues: PlacedIssue[] };
+
+/**
+ * 前の版(beforeText)と今の版(afterText)を比べる(アプリの Git の差分表示と同じ。名前の変更・つなぎ替えも
+ * 見分ける)。ignoreLayout なら、位置の変更は数えない
+ */
+export function compareDiagrams(
+  beforeText: string,
+  afterText: string,
+  catalog: ModelCatalog,
+  options: { ignoreLayout?: boolean; ifName?: (name: string) => string } = {},
+): ComparedDiagrams {
+  const now = checkDiagram(afterText, catalog);
+  if (!now.parsed.ok) return { ok: false, side: "after", issues: now.issues };
+  const after = now.parsed.topology;
+  const compared = diffFromText(beforeText, after, { catalog });
+  if (!compared.ok) {
+    const issues = compared.issues.map((issue) =>
+      issue.range ? { ...issue, ...lineColumn(beforeText, issue.range.start) } : issue,
+    );
+    return { ok: false, side: "before", issues };
+  }
+  const diff = options.ignoreLayout ? { ...compared.diff, layout: NO_LAYOUT } : compared.diff;
+  const entries = diffEntries(diff, compared.before, after, { ifName: options.ifName });
+  return {
+    ok: true,
+    before: compared.before,
+    after,
+    diff,
+    entries,
+    counts: diffCounts(diff),
+    changed: entries.length > 0 || diff.otherSections.length > 0,
+  };
 }

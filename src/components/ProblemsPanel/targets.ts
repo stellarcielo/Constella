@@ -3,11 +3,10 @@
 import {
   allBridges,
   bridgeKey,
+  describeLink,
   endpointNodeId,
-  endpointToString,
   findHostBridge,
   type IssueTarget,
-  type Link,
   parseBendKey,
   parseEndpoint,
   resolveBridgeKey,
@@ -50,14 +49,8 @@ export function describeTarget(
   }
 }
 
-/** リンクの表示名(「C001: rt1:Gi0/0 ↔ sw1:Gi0/1」。リンクID があれば前に添える) */
-export function describeLink(link: Link, show: (iface: string) => string): string {
-  const end = (ep: Link["a"]) =>
-    ep ? endpointToString({ device: ep.device, iface: show(ep.iface) }) : "?";
-  // リンクID(SPEC 4.3)があれば、前に添える
-  const id = link.linkId === undefined ? "" : `${link.linkId}: `;
-  return `${id}${end(link.a)} ↔ ${end(link.b)}`;
-}
+/** リンクの表示名(core の describeLink。ここからも使えるように) */
+export { describeLink };
 
 /**
  * 問題をクリックしたときに選ぶものと、表示を合わせるデバイス。

@@ -176,10 +176,10 @@ describe("exportImage", () => {
     });
     await withDiff.exportImage("svg");
     expect(String(env.written[env.written.length - 1]?.data)).toContain(
-      "Git の差分: 最後のコミット a1b2c3d と比べて",
+      "最後のコミット a1b2c3d と比べた差分",
     );
     // 差分を出していなければ入れない
     await env.commands.exportImage("svg");
-    expect(String(env.written[env.written.length - 1]?.data)).not.toContain("Git の差分");
+    expect(String(env.written[env.written.length - 1]?.data)).not.toContain("と比べた差分");
   });
 });

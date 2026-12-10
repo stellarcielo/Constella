@@ -32,6 +32,7 @@ async function connect(
   files: Record<string, string>,
   userModels: Record<string, string> = {},
   mediaColors: MediaColors = {},
+  gitVersions: Record<string, string> = {},
 ) {
   const written = new Map<string, string>();
   const deps: McpDeps = {
@@ -48,6 +49,22 @@ async function connect(
       ),
     iconImages: async () => new Map(),
     mediaColors: async () => mediaColors,
+    gitBaseline: async (file, revision) => {
+      const text = gitVersions[`${file}@${revision ?? "HEAD"}`];
+      if (text === undefined) return { status: "not-in-commit", detail: "fatal: path" };
+      return {
+        status: "ok",
+        base: {
+          kind: "commit",
+          sha: "1".repeat(40),
+          shortSha: "1111111",
+          date: "2026-12-07T10:00:00+09:00",
+          author: "t",
+          subject: "機器を足す",
+        },
+        text,
+      };
+    },
   };
   const server = createMcpServer(deps, { userModels: true });
   const client = new Client({ name: "test", version: "0" });
@@ -65,14 +82,16 @@ async function connect(
 }
 
 describe("MCP サーバー(SPEC 11 章)", () => {
-  it("名前・版・使い方の説明と、6 つのツールを出す", async () => {
+  it("名前・版・使い方の説明と、7 つのツールを出す", async () => {
     const { client } = await connect({});
     expect(client.getServerVersion()).toMatchObject({ name: "constella", version: "9.9.9" });
     expect(client.getInstructions()).toContain("validate");
+    expect(client.getInstructions()).toContain("diff");
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual([
       "validate",
       "render",
+      "diff",
       "list_models",
       "get_model",
       "get_schema",
@@ -244,5 +263,63 @@ describe("モデル・書き方・例", () => {
       text: EXAMPLES.get("two-tier"),
     });
     await expect(client.readResource({ uri: "constella://examples/nope" })).rejects.toThrow();
+  });
+});
+
+describe("MCP の diff(SPEC 11 章)", () => {
+  const before = `constella: 1
+devices:
+  rt1: { model: generic-router-4, label: Edge }
+  old1: { model: generic-server-2 }
+links:
+  - { a: rt1:Gi0/0, b: old1:eth0 }
+layout:
+  rt1: { x: 0, y: 0 }
+  old1: { x: 200, y: 0 }
+`;
+  const after =
+    "constella: 1\ndevices:\n  rt1: { model: generic-router-4, label: Core }\nlayout:\n  rt1: { x: 0, y: 0 }\n";
+
+  it("前の版(文字列・ファイル)と今の版を比べ、一覧と同じ行と件数を返す", async () => {
+    const { call } = await connect({ "/lab/old.yaml": before });
+    const r = await call("diff", { yaml: after, beforePath: "/lab/old.yaml" });
+    expect(r.error).toBe(false);
+    expect(r.texts[r.texts.length - 1]).toBe(
+      [
+        "～ 機器 rt1  label: Edge → Core",
+        "− 機器 old1",
+        "− リンク rt1:Gi0/0 ↔ old1:eth0",
+        "増えた 0・消えた 2・変わった 1",
+      ].join("\n"),
+    );
+    const same = await call("diff", { yaml: after, beforeYaml: after });
+    expect(same.texts[same.texts.length - 1]).toBe("変更はありません");
+  });
+
+  it("git で、path のファイルを Git のコミットと比べる。output で印付きの SVG を書く", async () => {
+    const { call, written } = await connect(
+      { "/lab/net.yaml": after },
+      {},
+      {},
+      { "/lab/net.yaml@HEAD": before },
+    );
+    const r = await call("diff", { path: "/lab/net.yaml", git: "HEAD", output: "/lab/diff.svg" });
+    expect(r.error).toBe(false);
+    expect(r.texts[r.texts.length - 1]).toContain(
+      "差分の印を入れた SVG を書き出しました: /lab/diff.svg",
+    );
+    expect(written.get("/lab/diff.svg")).toContain(
+      "最後のコミット 1111111 2026-12-07 10:00 機器を足す と比べた差分",
+    );
+  });
+
+  it("前の版の渡し方の間違い・.svg でない output・git と yaml の組み合わせは断る", async () => {
+    const { call } = await connect({ "/lab/old.yaml": before });
+    expect((await call("diff", { yaml: after })).error).toBe(true);
+    expect((await call("diff", { yaml: after, beforeYaml: before, git: "HEAD" })).error).toBe(true);
+    expect((await call("diff", { yaml: after, git: "HEAD" })).error).toBe(true);
+    expect((await call("diff", { yaml: after, beforeYaml: before, output: "a.png" })).error).toBe(
+      true,
+    );
   });
 });

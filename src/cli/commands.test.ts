@@ -46,6 +46,8 @@ function setup(
   files: Record<string, string>,
   userModels: Record<string, string> = {},
   mediaColors: MediaColors = {},
+  /** 偽の Git の版(「ファイル@コミット」→ 中身) */
+  gitVersions: Record<string, string> = {},
 ) {
   const out: string[] = [];
   const err: string[] = [];
@@ -74,6 +76,22 @@ function setup(
     },
     iconImages: async () => new Map(),
     mediaColors: async () => mediaColors,
+    gitBaseline: async (file, revision) => {
+      const text = gitVersions[`${file}@${revision ?? "HEAD"}`];
+      if (text === undefined) return { status: "not-in-commit", detail: "fatal: path" };
+      return {
+        status: "ok",
+        base: {
+          kind: "commit",
+          sha: "1".repeat(40),
+          shortSha: "1111111",
+          date: "2026-12-07T10:00:00+09:00",
+          author: "t",
+          subject: "機器を足す",
+        },
+        text,
+      };
+    },
     serveMcp: async (server) => void served.push(server),
   };
   return {
@@ -292,5 +310,120 @@ describe("使い方", () => {
     expect(await cli.run("render", "a.yaml", "--layer", "l9")).toBe(EXIT.usage);
     expect(await cli.run("validate")).toBe(EXIT.usage);
     expect(await cli.run("render")).toBe(EXIT.usage);
+  });
+});
+
+describe("constella diff(SPEC 11 章)", () => {
+  const before = `constella: 1
+devices:
+  rt1: { model: generic-router-4, label: Edge }
+  sw1: { model: generic-l2switch-24 }
+  old1: { model: generic-server-2 }
+links:
+  - { a: rt1:Gi0/0, b: sw1:Gi0/1 }
+  - { a: sw1:Gi0/24, b: old1:eth0 }
+layout:
+  rt1: { x: 0, y: 0 }
+  sw1: { x: 0, y: 200 }
+`;
+  const after = before
+    .replace("label: Edge", "label: Core")
+    .replace("  old1: { model: generic-server-2 }\n", "")
+    .replace("  - { a: sw1:Gi0/24, b: old1:eth0 }\n", "");
+  const moved = before.replace("sw1: { x: 0, y: 200 }", "sw1: { x: 40, y: 200 }");
+
+  it("2 つのファイルを比べ、一覧と同じ行と件数を出す。変更があれば終了コード 1", async () => {
+    const env = setup({ "old.yaml": before, "new.yaml": after });
+    expect(await env.run("diff", "old.yaml", "new.yaml")).toBe(1);
+    expect(env.out()).toBe(
+      [
+        "～ 機器 rt1  label: Edge → Core",
+        "− 機器 old1",
+        "− リンク sw1:Gi0/24 ↔ old1:eth0",
+        "増えた 0・消えた 2・変わった 1",
+        "",
+      ].join("\n"),
+    );
+    // 長い名前
+    const long = setup({ "old.yaml": before, "new.yaml": after });
+    await long.run("diff", "old.yaml", "new.yaml", "--long-names");
+    expect(long.out()).toContain("− リンク sw1:GigabitEthernet0/24 ↔ old1:eth0");
+  });
+
+  it("変更が無ければ終了コード 0。位置だけの変更も変更あり(--ignore-layout で数えない)", async () => {
+    const same = setup({ "a.yaml": before, "b.yaml": before });
+    expect(await same.run("diff", "a.yaml", "b.yaml")).toBe(0);
+    expect(same.out()).toBe("変更はありません\n");
+    const layout = setup({ "a.yaml": before, "b.yaml": moved });
+    expect(await layout.run("diff", "a.yaml", "b.yaml")).toBe(1);
+    expect(layout.out()).toContain("↗ 位置 sw1  位置: (0, 200) → (40, 200)");
+    expect(layout.out()).toContain("増えた 0・消えた 0・変わった 0・位置 1");
+    const ignored = setup({ "a.yaml": before, "b.yaml": moved });
+    expect(await ignored.run("diff", "a.yaml", "b.yaml", "--ignore-layout")).toBe(0);
+    expect(ignored.out()).toBe("変更はありません\n");
+  });
+
+  it("--json で、件数・一覧の行・差分の結果を JSON で出す", async () => {
+    const env = setup({ "old.yaml": before, "new.yaml": after });
+    await env.run("diff", "old.yaml", "new.yaml", "--json");
+    const json = JSON.parse(env.out());
+    expect(json).toMatchObject({
+      before: "old.yaml",
+      after: "new.yaml",
+      counts: { added: 0, removed: 2, changed: 1 },
+      positions: 0,
+      otherSections: [],
+    });
+    expect(json.changes[0]).toEqual({
+      kind: "changed",
+      what: "device",
+      name: "rt1",
+      details: ["label: Edge → Core"],
+    });
+    expect(json.diff.devices[0]).toMatchObject({ kind: "changed", id: "rt1" });
+  });
+
+  it("-o で、差分の印と凡例を入れた SVG を書く", async () => {
+    const env = setup({ "old.yaml": before, "new.yaml": after });
+    expect(await env.run("diff", "old.yaml", "new.yaml", "-o", "out.svg")).toBe(1);
+    const svg = env.written.get("out.svg") ?? "";
+    expect(svg).toContain("old.yaml と比べた差分");
+    expect(svg).toContain('text-decoration="line-through" xml:space="preserve">old1</text>');
+  });
+
+  it("--git で、ファイルと Git のコミット(省けば最後のコミット)の版を比べる", async () => {
+    const env = setup(
+      { "net.yaml": after },
+      {},
+      {},
+      { "net.yaml@HEAD": before, "net.yaml@HEAD~1": before },
+    );
+    expect(await env.run("diff", "net.yaml", "--git", "-o", "out.svg")).toBe(1);
+    expect(env.out()).toContain("− 機器 old1");
+    expect(env.written.get("out.svg")).toContain(
+      "最後のコミット 1111111 2026-12-07 10:00 機器を足す と比べた差分",
+    );
+    const older = setup({ "net.yaml": after }, {}, {}, { "net.yaml@HEAD~1": before });
+    await older.run("diff", "net.yaml", "--git", "HEAD~1", "--json");
+    expect(JSON.parse(older.out()).before).toBe(
+      "選んだコミット 1111111 2026-12-07 10:00 機器を足す",
+    );
+    // そのコミットにファイルが無い
+    const missing = setup({ "net.yaml": after });
+    expect(await missing.run("diff", "net.yaml", "--git")).toBe(2);
+    expect(missing.err()).toContain(
+      "net.yaml: そのコミットにこのファイルはありません(fatal: path)",
+    );
+  });
+
+  it("使い方の間違い・読めないファイル・YAML として読めない版は、終了コード 2", async () => {
+    const env = setup({ "old.yaml": before, "bad.yaml": "constella: 1\ndevices: [\n" });
+    expect(await env.run("diff", "old.yaml")).toBe(2);
+    expect(env.err()).toContain("比べる 2 つのファイル");
+    expect(await env.run("diff", "old.yaml", "nope.yaml")).toBe(2);
+    expect(env.err()).toContain("nope.yaml: ファイルを読めません");
+    expect(await env.run("diff", "bad.yaml", "old.yaml")).toBe(2);
+    expect(env.err()).toContain("bad.yaml は YAML として読めないので、比べられません");
+    expect(await env.run("diff", "old.yaml", "old.yaml", "--layer", "l9")).toBe(2);
   });
 });

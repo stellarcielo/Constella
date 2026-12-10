@@ -640,7 +640,7 @@ layout:
   it("差分を渡さなければ、印も凡例も描かない(今までと同じ)", () => {
     const { svg } = renderSvg(load(after), testCatalog);
     for (const color of Object.values(DIFF_COLORS)) expect(svg).not.toContain(color);
-    expect(svg).not.toContain("Git の差分");
+    expect(svg).not.toContain("と比べた差分");
   });
 
   it("増えた・変わった機器・線・グループ・テキストに印、消えたものは破線、動かした機器に「↗」、図の下に凡例", () => {
@@ -665,9 +665,7 @@ layout:
     // 動かした機器
     expect(svg).toContain(">↗</text>");
     // 凡例
-    expect(svg).toContain(
-      "Git の差分: 最後のコミット a1b2c3d 2026-12-05 14:03 機器を足す と比べて",
-    );
+    expect(svg).toContain("最後のコミット a1b2c3d 2026-12-05 14:03 機器を足す と比べた差分");
     expect(svg).toContain("増えた 2・消えた 2・変わった 3・位置 1");
     expect(svg).toContain("消えた(前の位置に破線)");
     // 消えた機器(遠くにあった)と凡例も入るように、図の範囲を広げる

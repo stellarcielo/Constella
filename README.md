@@ -79,23 +79,26 @@ Proxmox VE のクラスタ(ノード 1 台だけでも)の構成から、図を�
 
 ### コマンドライン(CLI)
 
-図の YAML を確かめたり、SVG にしたりできます。CI や AI のツールからも使えます。Node.js 20 以降が要ります。
+図の YAML を確かめたり、SVG にしたり、2 つの版を比べたりできます。CI や AI のツールからも使えます。Node.js 20 以降が要ります。
 
 [Releases](https://github.com/stellarcielo/Constella/releases) から `constella.mjs` をダウンロードします(このファイル 1 つで動きます)。最新版は https://github.com/stellarcielo/Constella/releases/latest/download/constella.mjs から直接ダウンロードできます。
 
 ```bash
 node constella.mjs validate network.constella.yaml
 node constella.mjs render network.constella.yaml -o network.svg --layer l2
+node constella.mjs diff network.constella.yaml --git            # 最後のコミットと比べる
+node constella.mjs diff old.constella.yaml new.constella.yaml -o diff.svg
 ```
 
 - `validate` は、問題を `ファイル:行:桁: error: メッセージ` の形で出し、エラーがあると終了コード 1 で終わります。`--json` を付けると JSON で出します。
 - `render` は、アプリの書き出しと同じ SVG を作ります(`-o` を省くと標準出力に出します)。座標の無い機器は、自動で並べます。`--merge-links` で線をまとめて、`--link-ids` でリンクID を付けて描きます。
+- `diff` は、2 つの版を比べ、アプリの変更の一覧と同じ行(＋ 増えた・− 消えた・～ 変わった・↗ 動かした)と件数を出します。`--git [<コミット>]` で、ファイルと Git のコミット(省けば最後のコミット)の版を比べます。`--json` で JSON に、`-o` で差分の印と凡例を入れた SVG にします。終了コードは `diff` コマンドと同じく、変更が無ければ 0、あれば 1 です(`--ignore-layout` で位置の変更を数えません)。
 - アプリと同じユーザーモデルとアイコンを使います。オプションの一覧は `--help` で出ます。
 - ソースから作るときは、`npm install` のあと `npm run build:cli` で `dist-cli/constella.mjs` ができます。
 
 ### AI から使う(MCP サーバー)
 
-`constella mcp` で MCP サーバーとして動きます。Claude などの AI アシスタントに登録すると、AI が図を確かめたり、SVG にしたり、使えるモデルやポートを調べたりできます。図の YAML は書き換えません。
+`constella mcp` で MCP サーバーとして動きます。Claude などの AI アシスタントに登録すると、AI が図を確かめたり、SVG にしたり、書き換えた図を前の版と比べたり、使えるモデルやポートを調べたりできます。図の YAML は書き換えません。
 
 Claude Code に登録するには(パスは、ダウンロードした `constella.mjs` を置いた場所に合わせてください):
 
@@ -113,7 +116,7 @@ Claude Desktop では、設定ファイル `claude_desktop_config.json` に次�
 }
 ```
 
-ツール: `validate`(確かめる)、`render`(SVG にする)、`list_models`・`get_model`(モデルとポートを調べる)、`get_schema`・`get_example`(書き方と例)。
+ツール: `validate`(確かめる)、`render`(SVG にする)、`diff`(前の版や Git のコミットと比べる)、`list_models`・`get_model`(モデルとポートを調べる)、`get_schema`・`get_example`(書き方と例)。
 
 ## 開発
 

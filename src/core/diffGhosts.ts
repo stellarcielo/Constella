@@ -7,6 +7,7 @@ import { allBridges, bridgeKey, endpointNodeId, findBridge, resolveBridgeKey } f
 import { diffRenames, renamedNodeId, type TopologyDiff } from "./diff";
 import { groupTitle } from "./groupFrames";
 import { resolveGuest } from "./hosts";
+import { placeMissing } from "./layout";
 import { resolveLabel } from "./topology";
 import type { Group, Link, ModelCatalog, Position, Topology } from "./types";
 
@@ -320,4 +321,30 @@ export function placeNearNeighbors(
     taken.push(chosen);
   }
   return placed;
+}
+
+/**
+ * 座標の無いゴーストの位置を決める(アプリと CLI で同じ)。まず前の版でつながっていた機器のまわり(今の機器・箱
+ * occupied と重ならない場所)、残り(消えたホストの箱やゲストなど)は自動配置と同じ placeMissing で並べる。
+ * positionOf は、前の版のノードの位置(前の版の座標・並べ済みの位置・今の位置)。並べられなかったものは入れない
+ */
+export async function placeGhostPositions(
+  ids: readonly string[],
+  before: Topology,
+  catalog: ModelCatalog,
+  positionOf: (id: string) => Position | undefined,
+  occupied: readonly Position[],
+): Promise<Map<string, Position>> {
+  const near = placeNearNeighbors(ids, before, positionOf, occupied);
+  const rest = ids.filter((id) => !near.has(id));
+  const laid =
+    rest.length > 0
+      ? await placeMissing(before, catalog, rest, (id) => near.get(id) ?? positionOf(id))
+      : new Map<string, Position>();
+  const result = new Map<string, Position>(near);
+  for (const id of rest) {
+    const pos = laid.get(id);
+    if (pos) result.set(id, pos);
+  }
+  return result;
 }

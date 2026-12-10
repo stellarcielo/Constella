@@ -43,6 +43,7 @@ export * from "./diffText";
 export * from "./diffMarks";
 export * from "./diffGhosts";
 export * from "./diffGhostScene";
+export * from "./diffList";
 export * from "./keys";
 export * from "./settings";
 export * from "./snap";

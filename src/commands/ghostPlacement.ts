@@ -7,8 +7,7 @@ import {
   diffGhosts,
   diffRenames,
   ghostsToPlace,
-  placeMissing,
-  placeNearNeighbors,
+  placeGhostPositions,
   type Position,
   renamedNodeId,
   resolveBridgeKey,
@@ -65,22 +64,13 @@ export function createGhostPlacement({ store, diff }: GhostPlacementDeps): {
         }),
         ...placed.values(),
       ];
-      const near = placeNearNeighbors(ids, before, positionOf, occupied);
-      const rest = ids.filter((id) => !near.has(id));
-      const laid =
-        rest.length > 0
-          ? await placeMissing(
-              before,
-              store.getState().catalog,
-              rest,
-              (id) => near.get(id) ?? positionOf(id),
-            )
-          : new Map<string, Position>();
-      const result = new Map<string, Position>(near);
-      for (const id of rest) {
-        const pos = laid.get(id);
-        if (pos) result.set(id, pos);
-      }
+      const result = await placeGhostPositions(
+        ids,
+        before,
+        store.getState().catalog,
+        positionOf,
+        occupied,
+      );
       // 並べている間に比べる相手が変わったら、addGhostPositions が捨てる
       diff.getState().addGhostPositions(before, result);
       // 並べられなかったものがあっても、くり返さない(同じ結果になるため)
