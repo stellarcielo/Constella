@@ -29,6 +29,8 @@ export interface DiffStatusInput {
   yamlBroken: boolean;
   /** 開いたときから構文エラーがあり、正しく読めた図が無い */
   noValidDiagram: boolean;
+  /** 比べる相手に、過去のコミットを選んでいる */
+  pinned?: boolean;
 }
 
 export interface DiffStatusView {
@@ -78,6 +80,7 @@ export function diffStatusView(input: DiffStatusInput): DiffStatusView | undefin
     otherSections = [],
     yamlBroken,
     noValidDiagram,
+    pinned = false,
   } = input;
   if (!enabled) return undefined;
   switch (baseline.status) {
@@ -109,11 +112,15 @@ export function diffStatusView(input: DiffStatusInput): DiffStatusView | undefin
       return {
         tone: "unavailable",
         text: INVALID_BASE_TEXT,
-        title: [describeBase(baseline.base), INVALID_BASE_TEXT, ...issueLines(baseline)].join("\n"),
+        title: [
+          describeBase(baseline.base, pinned),
+          INVALID_BASE_TEXT,
+          ...issueLines(baseline),
+        ].join("\n"),
         spoken: INVALID_BASE_TEXT,
       };
     case "ready": {
-      const base = describeBase(baseline.base);
+      const base = describeBase(baseline.base, pinned);
       if (noValidDiagram || counts === undefined) {
         return {
           tone: "unavailable",

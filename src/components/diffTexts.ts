@@ -33,8 +33,13 @@ export function formatCommitDate(date: string): string {
   return m ? `${m[1]} ${m[2]}` : date;
 }
 
-/** 比べている相手の説明 */
-export function describeBase(base: GitBase): string {
+/** コミットの 1 行(「a1b2c3d 2026-12-05 14:03 件名」) */
+export function commitLine(commit: { shortSha: string; date: string; subject: string }): string {
+  return `${commit.shortSha} ${formatCommitDate(commit.date)} ${commit.subject}`;
+}
+
+/** 比べている相手の説明。pinned は、過去のコミットを選んでいるか */
+export function describeBase(base: GitBase, pinned = false): string {
   if (base.kind === "opened") return "開いたときの内容(ブラウザ版)と比べています";
-  return `前のコミットと比べています: ${base.shortSha} ${formatCommitDate(base.date)} ${base.subject}`;
+  return `${pinned ? "選んだコミット" : "最後のコミット"}と比べています: ${commitLine(base)}`;
 }

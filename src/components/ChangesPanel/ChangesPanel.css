@@ -5,6 +5,33 @@
   white-space: nowrap;
 }
 
+/* 比べる相手の選択欄 */
+.changes-picker {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.changes-picker-label {
+  flex: none;
+}
+
+.changes-picker select {
+  min-width: 0;
+  max-width: 420px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
 .changes-refresh {
   flex: none;
   height: 20px;

@@ -239,8 +239,12 @@ export const tauriPlatform: Platform = {
     await remove(await join(await userModelsDir(), file));
   },
 
-  readGitBaseline(filePath, knownSha) {
-    return gitAccess.readBaseline(filePath, knownSha);
+  readGitBaseline(filePath, knownSha, commit) {
+    return gitAccess.readBaseline(filePath, knownSha, commit);
+  },
+
+  readGitHistory(filePath) {
+    return gitAccess.readHistory(filePath);
   },
 
   async readSettings() {

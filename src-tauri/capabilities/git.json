@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "git",
-  "description": "Git の差分表示(SPEC 7.8)で、開いているファイルの前のコミットの版を読む。読むだけの決まった形の git と xcode-select -p だけを許す(src/platform/git.ts とそろえる。git.scope.test.ts で確かめる)",
+  "description": "Git の差分表示(SPEC 7.8)で、開いているファイルの前のコミットの版と、そのファイルを変えたコミットの一覧を読む。読むだけの決まった形の git と xcode-select -p だけを許す(src/platform/git.ts とそろえる。git.scope.test.ts で確かめる)",
   "windows": ["main"],
   "platforms": ["macOS"],
   "permissions": [
@@ -83,6 +83,32 @@
           "sidecar": false
         },
         {
+          "name": "git-clt-history",
+          "cmd": "/Library/Developer/CommandLineTools/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "log",
+            "--max-count=50",
+            "--no-show-signature",
+            "--format=%H%x1f%h%x1f%aI%x1f%an%x1f%s",
+            "--end-of-options",
+            "HEAD",
+            "--",
+            {
+              "validator": "^\\./[^/\\n\\r\\u0000]+$"
+            }
+          ],
+          "sidecar": false
+        },
+        {
           "name": "git-xcode-head",
           "cmd": "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
           "args": [
@@ -151,6 +177,32 @@
           "sidecar": false
         },
         {
+          "name": "git-xcode-history",
+          "cmd": "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "log",
+            "--max-count=50",
+            "--no-show-signature",
+            "--format=%H%x1f%h%x1f%aI%x1f%an%x1f%s",
+            "--end-of-options",
+            "HEAD",
+            "--",
+            {
+              "validator": "^\\./[^/\\n\\r\\u0000]+$"
+            }
+          ],
+          "sidecar": false
+        },
+        {
           "name": "git-shim-head",
           "cmd": "/usr/bin/git",
           "args": [
@@ -214,6 +266,32 @@
             "--end-of-options",
             {
               "validator": "^[0-9a-f]{40}(?:[0-9a-f]{24})?:\\./[^/\\n\\r\\u0000]+$"
+            }
+          ],
+          "sidecar": false
+        },
+        {
+          "name": "git-shim-history",
+          "cmd": "/usr/bin/git",
+          "args": [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.allow=never",
+            "--no-optional-locks",
+            "-C",
+            {
+              "validator": "^/[^\\n\\r\\u0000]*$"
+            },
+            "log",
+            "--max-count=50",
+            "--no-show-signature",
+            "--format=%H%x1f%h%x1f%aI%x1f%an%x1f%s",
+            "--end-of-options",
+            "HEAD",
+            "--",
+            {
+              "validator": "^\\./[^/\\n\\r\\u0000]+$"
             }
           ],
           "sidecar": false

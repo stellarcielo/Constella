@@ -18,7 +18,7 @@ const out = (code: number | null, stdout = "", stderr = ""): GitRunOutput => ({
   stderr: encoder.encode(stderr),
 });
 
-type Step = "xcode-select" | "head" | "info" | "blob";
+type Step = "xcode-select" | "head" | "info" | "blob" | "history";
 type Reply = GitRunOutput | Error | "hang";
 
 /** 偽の run。コマンドの種類ごとの返事と、呼ばれた形・引数を覚える */
@@ -224,6 +224,58 @@ describe("引数とパス", () => {
       "--end-of-options",
       `${SHA}:./a b.yaml`,
     ]);
+  });
+
+  it("選んだコミットの版は、HEAD を調べずに、そのコミットの情報と中身を読む", async () => {
+    const OTHER = "1".repeat(40);
+    const fake = fakeRun(ok);
+    const access = createGitAccess(fake.run);
+    const result = await access.readBaseline(FILE, undefined, OTHER);
+    expect(result.status).toBe("ok");
+    expect(fake.steps()).toEqual(["xcode-select", "git-clt-info", "git-clt-blob"]);
+    expect(fake.calls[2]?.args).toEqual(
+      gitArgs("blob", "/Users/me/lab", OTHER, "net.constella.yaml"),
+    );
+    // 前回と同じコミットなら読み直さない。コミット ID でない値では git を動かさない
+    expect(await access.readBaseline(FILE, OTHER, OTHER)).toEqual({
+      status: "unchanged",
+      sha: OTHER,
+    });
+    const before = fake.calls.length;
+    expect((await access.readBaseline(FILE, undefined, "HEAD")).status).toBe("error");
+    expect(fake.calls.length).toBe(before);
+  });
+
+  it("そのファイルを変えたコミットの一覧を、新しい順に読む(読めない行は飛ばす)", async () => {
+    const line = (sha: string, subject: string) =>
+      `${sha}\u001f${sha.slice(0, 7)}\u001f2026-12-0${subject.length % 9}T10:00:00+09:00\u001fStella\u001f${subject}`;
+    const A = "a".repeat(40);
+    const B = "b".repeat(40);
+    const fake = fakeRun({
+      ...ok,
+      history: out(0, `${line(A, "新しい")}\nbroken line\n${line(B, "古い")}\n`),
+    });
+    const result = await createGitAccess(fake.run).readHistory(FILE);
+    expect(result.status === "ok" && result.commits.map((c) => [c.sha, c.subject])).toEqual([
+      [A, "新しい"],
+      [B, "古い"],
+    ]);
+    expect(fake.steps()).toEqual(["xcode-select", "git-clt-history"]);
+    expect(fake.calls[1]?.args).toEqual(
+      gitArgs("history", "/Users/me/lab", "", "net.constella.yaml"),
+    );
+    expect(fake.calls[1]?.args.slice(-3)).toEqual(["HEAD", "--", "./net.constella.yaml"]);
+    // 失敗したとき・デベロッパツールが無いとき
+    expect(
+      await createGitAccess(
+        fakeRun({ ...ok, history: out(128, "", "fatal: bad revision") }).run,
+      ).readHistory(FILE),
+    ).toEqual({ status: "error", detail: "fatal: bad revision" });
+    expect(
+      await createGitAccess(fakeRun({ "xcode-select": out(2) }).run).readHistory(FILE),
+    ).toEqual({
+      status: "no-git",
+    });
   });
 
   it("パスをフォルダとファイル名に分ける(/ と \\ のどちらでも)", () => {

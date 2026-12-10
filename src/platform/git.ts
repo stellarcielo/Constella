@@ -1,4 +1,5 @@
-// Git から、開いているファイルの前のコミット(HEAD)の版を読む(Git の差分表示。SPEC 7.8)。
+// Git から、開いているファイルの前のコミット(HEAD か、選んだコミット)の版と、そのファイルを変えたコミットの
+// 一覧を読む(Git の差分表示。SPEC 7.8)。
 // コマンドの組み立てと結果の判定だけを持ち、コマンドを動かす処理(run)は呼ぶ側から渡す
 // (Tauri 版は公式 shell プラグイン、テストは偽の run。将来の CLI は Node の execFile)。
 //
@@ -28,8 +29,14 @@ const DEVELOPER_DIRS: Record<string, GitProgram> = {
 
 export const XCODE_SELECT = "/usr/bin/xcode-select";
 
-/** 読むコマンドの種類: HEAD のコミット ID・そのコミットの情報・そのコミットのファイルの中身 */
-export type GitStep = "head" | "info" | "blob";
+/**
+ * 読むコマンドの種類: HEAD のコミット ID・そのコミットの情報・そのコミットのファイルの中身・
+ * そのファイルを変えたコミットの一覧
+ */
+export type GitStep = "head" | "info" | "blob" | "history";
+
+/** コミットの一覧の件数(許可の形で決めるので、変えられない) */
+export const HISTORY_LIMIT = 50;
 
 /** 許可の形の名前(capabilities/git.json の name) */
 export type GitShape = "xcode-select" | `git-${GitProgram}-${GitStep}`;
@@ -64,6 +71,8 @@ export const GIT_VALIDATORS = {
   sha: "^[0-9a-f]{40}(?:[0-9a-f]{24})?$",
   /** コミット ID とファイル名(-C のフォルダから見た ./ファイル名) */
   blob: "^[0-9a-f]{40}(?:[0-9a-f]{24})?:\\./[^/\\n\\r\\u0000]+$",
+  /** ファイル名(-C のフォルダから見た ./ファイル名) */
+  path: "^\\./[^/\\n\\r\\u0000]+$",
 } as const;
 
 const matches = (pattern: string, value: string) => new RegExp(pattern).test(value);
@@ -89,6 +98,19 @@ export function gitArgs(step: GitStep, dir: string, sha = "", file = ""): string
       ];
     case "blob":
       return [...head, "cat-file", "blob", "--end-of-options", `${sha}:./${file}`];
+    case "history":
+      // HEAD からたどって、そのファイルを変えたコミット(新しい順。名前を変える前はたどらない)
+      return [
+        ...head,
+        "log",
+        `--max-count=${HISTORY_LIMIT}`,
+        "--no-show-signature",
+        LOG_FORMAT,
+        "--end-of-options",
+        "HEAD",
+        "--",
+        `./${file}`,
+      ];
   }
 }
 
@@ -115,6 +137,10 @@ export type GitBase = ({ kind: "commit" } & GitCommitInfo) | { kind: "opened" };
 /** 使えない理由 */
 export type GitUnavailableReason =
   "no-git" | "not-repo" | "no-commits" | "not-in-commit" | "lfs" | "error";
+
+/** そのファイルを変えたコミットの一覧(新しい順) */
+export type GitHistoryResult =
+  { status: "ok"; commits: GitCommitInfo[] } | { status: GitUnavailableReason; detail?: string };
 
 export type GitBaselineResult =
   | { status: "ok"; base: GitBase; text: string }
@@ -176,10 +202,12 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 export interface GitAccess {
   /**
-   * filePath のファイルの、HEAD のときの中身を読む。knownSha と HEAD が同じなら unchanged を返す
-   * (コミットの情報と中身を読み直さない)
+   * filePath のファイルの、HEAD のとき(commit を渡せば、そのコミットのとき)の中身を読む。
+   * 読むコミットが knownSha と同じなら unchanged を返す(コミットの情報と中身を読み直さない)
    */
-  readBaseline(filePath: string, knownSha?: string): Promise<GitBaselineResult>;
+  readBaseline(filePath: string, knownSha?: string, commit?: string): Promise<GitBaselineResult>;
+  /** filePath のファイルを変えたコミットの一覧(HEAD から新しい順に、HISTORY_LIMIT 件まで) */
+  readHistory(filePath: string): Promise<GitHistoryResult>;
 }
 
 export function createGitAccess(run: GitRun, options: { timeoutMs?: number } = {}): GitAccess {
@@ -208,48 +236,95 @@ export function createGitAccess(run: GitRun, options: { timeoutMs?: number } = {
   const missing = (p: GitProgram, output: GitRunOutput) =>
     p === "shim" && SHIM_MISSING.test(text(output.stderr));
 
-  async function readBaseline(filePath: string, knownSha?: string): Promise<GitBaselineResult> {
+  /** ファイルの場所(Git に渡せる形でなければ undefined) */
+  function placeOf(filePath: string): { dir: string; file: string } | undefined {
     const { dir, file } = splitPath(filePath);
-    if (!matches(GIT_VALIDATORS.dir, dir) || file === "" || /[\n\r\0]/.test(file)) {
-      return { status: "error", detail: "このファイルの場所では Git を使えません" };
+    if (!matches(GIT_VALIDATORS.dir, dir) || file === "" || /[\n\r\0]/.test(file)) return undefined;
+    return { dir, file };
+  }
+  const BAD_PLACE = { status: "error", detail: "このファイルの場所では Git を使えません" } as const;
+
+  async function readBaseline(
+    filePath: string,
+    knownSha?: string,
+    commit?: string,
+  ): Promise<GitBaselineResult> {
+    const place = placeOf(filePath);
+    if (!place) return BAD_PLACE;
+    const { dir, file } = place;
+    if (commit !== undefined && !isCommitId(commit)) {
+      return { status: "error", detail: `読めないコミット ID: ${commit}` };
     }
     try {
       const p = await resolveProgram();
       if (!p) return { status: "no-git" };
 
-      let head: GitRunOutput;
-      try {
-        head = await exec(gitShape(p, "head"), gitArgs("head", dir));
-      } catch (e) {
-        // git の本体を起動できない(デベロッパツールが壊れているなど)
-        if (e instanceof GitTimeout) throw e;
-        return { status: "no-git" };
+      let sha = commit;
+      if (sha === undefined) {
+        let head: GitRunOutput;
+        try {
+          head = await exec(gitShape(p, "head"), gitArgs("head", dir));
+        } catch (e) {
+          // git の本体を起動できない(デベロッパツールが壊れているなど)
+          if (e instanceof GitTimeout) throw e;
+          return { status: "no-git" };
+        }
+        if (missing(p, head)) return { status: "no-git" };
+        if (head.code === 1) return { status: "no-commits" };
+        if (head.code === 128) return { status: "not-repo", detail: firstLine(head.stderr) };
+        if (head.code !== 0) return { status: "error", detail: firstLine(head.stderr) };
+        sha = text(head.stdout).trim();
+        if (!isCommitId(sha)) return { status: "error", detail: `読めないコミット ID: ${sha}` };
       }
-      if (missing(p, head)) return { status: "no-git" };
-      if (head.code === 1) return { status: "no-commits" };
-      if (head.code === 128) return { status: "not-repo", detail: firstLine(head.stderr) };
-      if (head.code !== 0) return { status: "error", detail: firstLine(head.stderr) };
-      const sha = text(head.stdout).trim();
-      if (!isCommitId(sha)) return { status: "error", detail: `読めないコミット ID: ${sha}` };
       if (sha === knownSha) return { status: "unchanged", sha };
 
       const [info, blob] = await Promise.all([
         exec(gitShape(p, "info"), gitArgs("info", dir, sha)),
         exec(gitShape(p, "blob"), gitArgs("blob", dir, sha, file)),
       ]);
+      if (missing(p, blob)) return { status: "no-git" };
       if (blob.code === 128) return { status: "not-in-commit", detail: firstLine(blob.stderr) };
       if (blob.code !== 0) return { status: "error", detail: firstLine(blob.stderr) };
       if (info.code !== 0) return { status: "error", detail: firstLine(info.stderr) };
-      const commit = parseCommitLine(text(info.stdout));
-      if (!commit) return { status: "error", detail: "コミットの情報を読めません" };
+      const read = parseCommitLine(text(info.stdout));
+      if (!read) return { status: "error", detail: "コミットの情報を読めません" };
       const content = text(blob.stdout);
       if (isLfsPointer(content)) return { status: "lfs" };
-      return { status: "ok", base: { kind: "commit", ...commit }, text: content };
+      return { status: "ok", base: { kind: "commit", ...read }, text: content };
     } catch (e) {
       if (e instanceof GitTimeout) return { status: "error", detail: "Git の応答がありません" };
       return { status: "error", detail: e instanceof Error ? e.message : String(e) };
     }
   }
 
-  return { readBaseline };
+  async function readHistory(filePath: string): Promise<GitHistoryResult> {
+    const place = placeOf(filePath);
+    if (!place) return BAD_PLACE;
+    try {
+      const p = await resolveProgram();
+      if (!p) return { status: "no-git" };
+      let output: GitRunOutput;
+      try {
+        output = await exec(gitShape(p, "history"), gitArgs("history", place.dir, "", place.file));
+      } catch (e) {
+        if (e instanceof GitTimeout) throw e;
+        return { status: "no-git" };
+      }
+      if (missing(p, output)) return { status: "no-git" };
+      if (output.code !== 0) return { status: "error", detail: firstLine(output.stderr) };
+      // 読めない行は飛ばす
+      const commits = text(output.stdout)
+        .split("\n")
+        .flatMap((line) => {
+          const commit = line === "" ? undefined : parseCommitLine(line);
+          return commit ? [commit] : [];
+        });
+      return { status: "ok", commits };
+    } catch (e) {
+      if (e instanceof GitTimeout) return { status: "error", detail: "Git の応答がありません" };
+      return { status: "error", detail: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  return { readBaseline, readHistory };
 }

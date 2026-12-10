@@ -5,16 +5,17 @@
 //   3. カタログが変わった → 前の版の文字を、今のカタログで読み直す(git は動かさない)
 //   4. 図が変わった(編集・YAML の読み込み・Undo/Redo) → 差分を計算し直す(git は動かさない)
 // 要求に番号を付け、ファイルを切り替えた後や、オフにした後に届いた古い応答は捨てる。
+// 比べる相手に過去のコミットを選んだら(choose)、そのコミットに固定する(別のファイルを開く・オフにすると戻る)。
 
 import { diffFromText, type Topology } from "../core";
-import type { GitBase, GitBaselineResult } from "../platform/git";
+import type { GitBase, GitBaselineResult, GitHistoryResult } from "../platform/git";
 import type { Platform } from "../platform/types";
 import type { DiffBaseline, DiffStore } from "../store/diffStore";
 import type { TopologyState, TopologyStore } from "../store/topologyStore";
 
 export interface GitDiffCommandDeps {
-  /** 前の版を読む */
-  platform: Pick<Platform, "readGitBaseline">;
+  /** 前の版と、コミットの一覧を読む */
+  platform: Pick<Platform, "readGitBaseline" | "readGitHistory">;
   /** 今の図 */
   store: TopologyStore;
   /** 差分の状態 */
@@ -29,6 +30,10 @@ export interface GitDiffCommands {
    * 読み出しに失敗したファイルは、manual(一覧の「再読み込み」)でなければ読み直さない(SPEC 7.8)
    */
   refresh(options?: { manual?: boolean }): Promise<void>;
+  /** 比べる相手のコミットを選ぶ(undefined で最後のコミット。コミットしたら追う) */
+  choose(commit: string | undefined): Promise<void>;
+  /** そのファイルを変えたコミットの一覧を読む(変更の一覧を開いたとき) */
+  loadHistory(): Promise<void>;
 }
 
 /**
@@ -99,10 +104,11 @@ export function createGitDiffCommands({
   }
 
   function track(id: number, path: string, knownSha: string | undefined): Promise<void> {
+    const commit = diff.getState().pinned;
     const promise = (async () => {
       let result: GitBaselineResult;
       try {
-        result = await platform.readGitBaseline(path, knownSha);
+        result = await platform.readGitBaseline(path, knownSha, commit);
       } catch (e) {
         result = { status: "error", detail: e instanceof Error ? e.message : String(e) };
       }
@@ -121,10 +127,41 @@ export function createGitDiffCommands({
     return promise;
   }
 
+  // コミットの一覧の要求番号(古い応答は捨てる)
+  let historyRequest = 0;
+
+  async function loadHistory(): Promise<void> {
+    const path = store.getState().filePath;
+    if (!diff.getState().enabled || path === undefined) return;
+    const id = ++historyRequest;
+    const now = diff.getState().history;
+    // 読み直すときは、今の一覧を出したままにする
+    if (!(now.status === "ready" && now.path === path)) {
+      diff.getState().setHistory({ status: "loading", path });
+    }
+    let result: GitHistoryResult;
+    try {
+      result = await platform.readGitHistory(path);
+    } catch (e) {
+      result = { status: "error", detail: e instanceof Error ? e.message : String(e) };
+    }
+    if (id !== historyRequest || !diff.getState().enabled || store.getState().filePath !== path) {
+      return;
+    }
+    diff
+      .getState()
+      .setHistory(
+        result.status === "ok"
+          ? { status: "ready", path, commits: result.commits }
+          : { status: "unavailable", path, detail: result.detail },
+      );
+  }
+
   /** 新しく読み始める(オンにしたとき・パスが変わったとき)。前のファイルのコミット ID は渡さない */
   function begin(path: string | undefined, put: (baseline: DiffBaseline) => void): Promise<void> {
     const id = ++request;
     again = false;
+    historyRequest++;
     if (path === undefined) {
       inFlight = undefined;
       put({ status: "unavailable", reason: "unsaved" });
@@ -152,20 +189,27 @@ export function createGitDiffCommands({
     ) {
       return Promise.resolve();
     }
-    // 同じファイルのコミット ID だけを渡す(HEAD が同じなら、中身を読み直さない)
+    // 同じファイルのコミット ID だけを渡す(読むコミットが同じなら、中身を読み直さない)
     const knownSha =
       (baseline.status === "ready" || baseline.status === "invalid") &&
       baseline.path === path &&
       baseline.base.kind === "commit"
         ? baseline.base.sha
         : undefined;
+    // 一覧を読んだことがあれば、一緒に読み直す(新しいコミットを並べるため)
+    const { history } = diff.getState();
+    if (history.status !== "idle" && history.status !== "loading" && history.path === path) {
+      void loadHistory();
+    }
     return track(++request, path, knownSha);
   }
 
   store.subscribe((s, p) => {
     if (!diff.getState().enabled) return;
-    // 1. ファイルが変わった。開くときは、最初に「新しいパスと空の図」が一緒に入るので、図より先に見る
+    // 1. ファイルが変わった。開くときは、最初に「新しいパスと空の図」が一緒に入るので、図より先に見る。
+    //    選んだコミットは、そのファイルのものなので戻す
     if (s.filePath !== p.filePath) {
+      diff.getState().resetChoice();
       void begin(s.filePath, (baseline) => diff.getState().setBaseline(baseline));
       return;
     }
@@ -194,5 +238,16 @@ export function createGitDiffCommands({
       return begin(store.getState().filePath, (baseline) => diff.getState().enable(baseline));
     },
     refresh,
+    choose(commit) {
+      const path = store.getState().filePath;
+      const state = diff.getState();
+      if (!state.enabled || path === undefined || state.pinned === commit) return Promise.resolve();
+      state.setPinned(commit);
+      const id = ++request;
+      again = false;
+      state.setBaseline({ status: "loading", path });
+      return track(id, path, undefined);
+    },
+    loadHistory,
   };
 }

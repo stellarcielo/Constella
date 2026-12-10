@@ -165,6 +165,11 @@ export const browserPlatform: Platform = {
     return { status: "ok", base: { kind: "opened" }, text };
   },
 
+  // ブラウザ版では Git を使えないので、比べる相手は選べない
+  async readGitHistory() {
+    return { status: "ok", commits: [] };
+  },
+
   async readSettings() {
     try {
       return window.localStorage.getItem(SETTINGS_KEY);

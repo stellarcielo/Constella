@@ -56,7 +56,7 @@ describe("ステータスバーの差分(SPEC 7.8)", () => {
       spoken: "増えた 2・消えた 1・変わった 3",
     });
     expect(view?.title.split("\n")).toEqual([
-      "前のコミットと比べています: a1b2c3d 2026-12-05 14:03 機器を足す",
+      "最後のコミットと比べています: a1b2c3d 2026-12-05 14:03 機器を足す",
       "増えた 2・消えた 1・変わった 3",
     ]);
   });
@@ -69,7 +69,7 @@ describe("ステータスバーの差分(SPEC 7.8)", () => {
       text: "一覧のほかにも変更があります(そのほかの項目)",
     });
     expect(other?.title.split("\n")).toEqual([
-      "前のコミットと比べています: a1b2c3d 2026-12-05 14:03 機器を足す",
+      "最後のコミットと比べています: a1b2c3d 2026-12-05 14:03 機器を足す",
       "一覧に出すものの増減・変更はありません",
       "一覧のほかにも変更があります(そのほかの項目)",
     ]);
@@ -162,5 +162,14 @@ describe("ステータスバーの差分(SPEC 7.8)", () => {
     expect(describeBase({ kind: "opened" })).toBe("開いたときの内容(ブラウザ版)と比べています");
     expect(formatCommitDate("2026-12-05T14:03:12+09:00")).toBe("2026-12-05 14:03");
     expect(formatCommitDate("yesterday")).toBe("yesterday");
+  });
+
+  it("過去のコミットを選んでいるときは「選んだコミットと比べています」", () => {
+    const view = diffStatusView(
+      input({ counts: { added: 1, removed: 0, changed: 0 }, pinned: true }),
+    );
+    expect(view?.title.split("\n")[0]).toBe(
+      "選んだコミットと比べています: a1b2c3d 2026-12-05 14:03 機器を足す",
+    );
   });
 });

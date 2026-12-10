@@ -29,13 +29,13 @@ const entries = (execute?.allow ?? []) as ScopeEntry[];
 
 const SHA = "980267f13d4a6b47b4ff18978a0d0ed737155abf";
 const PROGRAMS = Object.keys(GIT_PROGRAMS) as GitProgram[];
-const STEPS: GitStep[] = ["head", "info", "blob"];
+const STEPS: GitStep[] = ["head", "info", "blob", "history"];
 
 /** 変わる引数の位置に置く例の値と、その位置で使う決まった書き方 */
 const SAMPLE = { dir: "/Users/me/ラボ の図", file: "net.constella.yaml" };
 
 describe("shell プラグインの許可(capabilities/git.json)", () => {
-  it("macOS だけで、xcode-select -p と、3 か所の git × 3 つのコマンドだけを許す", () => {
+  it("macOS だけで、xcode-select -p と、3 か所の git × 4 つのコマンドだけを許す", () => {
     expect(capability.platforms).toEqual(["macOS"]);
     expect(capability.permissions).toHaveLength(1);
     const names = entries.map((e) => e.name);
@@ -87,5 +87,11 @@ describe("shell プラグインの許可(capabilities/git.json)", () => {
     expect(test(GIT_VALIDATORS.blob, `${SHA}:./sub/net.yaml`)).toBe(false);
     expect(test(GIT_VALIDATORS.blob, `${SHA}:../net.yaml`)).toBe(false);
     expect(test(GIT_VALIDATORS.blob, `HEAD:./net.yaml`)).toBe(false);
+    // 一覧で読むファイル名(フォルダの外・オプションに見える値は通さない)
+    expect(test(GIT_VALIDATORS.path, "./net.constella.yaml")).toBe(true);
+    expect(test(GIT_VALIDATORS.path, "./sub/net.yaml")).toBe(false);
+    expect(test(GIT_VALIDATORS.path, "../net.yaml")).toBe(false);
+    expect(test(GIT_VALIDATORS.path, "--all")).toBe(false);
+    expect(test(GIT_VALIDATORS.path, "./a\nb")).toBe(false);
   });
 });

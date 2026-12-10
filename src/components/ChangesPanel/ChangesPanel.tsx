@@ -3,7 +3,7 @@
 // 行をクリックすると、それを選んで表示を合わせ、YAML エディタを出していれば該当行へ移る。消えたものの行をクリックすると、
 // 前のコミットの位置(ゴースト)へ表示を動かして、目立たせる。図の情報の行は、図全体のインスペクタを出す。
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import {
   diffCounts,
   diffGhosts,
@@ -32,7 +32,9 @@ import {
 } from "../../store";
 import { ghostCenter, ghostFocusPoint, ghostScene } from "../Canvas/ghostGeometry";
 import { issueFocus } from "../ProblemsPanel/targets";
+import { type GitBase, type GitCommitInfo, HISTORY_LIMIT } from "../../platform/git";
 import {
+  commitLine,
   describeBase,
   INVALID_BASE_TEXT,
   NO_VALID_DIAGRAM_TEXT,
@@ -142,10 +144,22 @@ export function ChangesPanel() {
     (scene?.nodes ?? []).flatMap((n) => (n.nearAdded ? [[n.id, n.nearAdded] as const] : [])),
   );
 
+  const pinned = useDiff((s) => s.pinned);
+  const history = useDiff((s) => s.history);
+  const filePath = useTopology((s) => s.filePath);
+  // 変更の一覧を開いたら、比べる相手を選ぶためのコミットの一覧を読む(Git のときだけ。ブラウザ版は空)
+  useEffect(() => {
+    if (history.status === "idle" || (history.status !== "loading" && history.path !== filePath)) {
+      void gitDiffCommands.loadHistory();
+    }
+  }, [history, filePath]);
+  const commits = history.status === "ready" && history.path === filePath ? history.commits : [];
   const header =
     baseline.status === "ready" || baseline.status === "invalid"
-      ? describeBase(baseline.base)
+      ? describeBase(baseline.base, pinned !== undefined)
       : undefined;
+  // 選べるのは、コミットの一覧があるとき(ブラウザ版・Git の無いときは、説明の文だけ)
+  const picker = commits.length > 0 || pinned !== undefined;
 
   return (
     <section className="problems changes" aria-label="変更">
@@ -154,9 +168,20 @@ export function ChangesPanel() {
         <span className="problems-counts changes-base" title={header}>
           {counts && `増えた ${counts.added}・消えた ${counts.removed}・変わった ${counts.changed}`}
           {positions > 0 && `・位置 ${positions}`}
-          {counts && header && "　"}
-          {header}
+          {!picker && counts && header && "　"}
+          {!picker && header}
         </span>
+        {picker && (
+          <BasePicker
+            commits={commits}
+            pinned={pinned}
+            base={
+              baseline.status === "ready" || baseline.status === "invalid"
+                ? baseline.base
+                : undefined
+            }
+          />
+        )}
         <button
           type="button"
           className="changes-refresh"
@@ -187,6 +212,43 @@ export function ChangesPanel() {
         onGhost={(key) => focusGhost(key, scene && ghostFocusPoint(scene, key))}
       />
     </section>
+  );
+}
+
+/** 比べる相手の選択欄(最後のコミットと、このファイルを変えたコミット) */
+function BasePicker({
+  commits,
+  pinned,
+  base,
+}: {
+  commits: readonly GitCommitInfo[];
+  pinned: string | undefined;
+  base: GitBase | undefined;
+}) {
+  const head = !pinned && base?.kind === "commit" ? `(${commitLine(base)})` : "";
+  // 選んだコミットが一覧に無いとき(一覧を読み直している途中など)も、選べるように足す
+  const listed =
+    pinned !== undefined && !commits.some((c) => c.sha === pinned) && base?.kind === "commit"
+      ? [base, ...commits]
+      : commits;
+  return (
+    <label
+      className="changes-picker"
+      title={`比べる相手(このファイルを変えた最近の ${HISTORY_LIMIT} 件)`}
+    >
+      <span className="changes-picker-label">比べる相手</span>
+      <select
+        value={pinned ?? ""}
+        onChange={(e) => void gitDiffCommands.choose(e.target.value || undefined)}
+      >
+        <option value="">最後のコミット{head}</option>
+        {listed.map((commit) => (
+          <option key={commit.sha} value={commit.sha}>
+            {commitLine(commit)}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

@@ -14,7 +14,7 @@ import {
   type Topology,
   type TopologyDiff,
 } from "../core";
-import type { GitBase, GitUnavailableReason } from "../platform/git";
+import type { GitBase, GitCommitInfo, GitUnavailableReason } from "../platform/git";
 
 /** 使えない理由。unsaved は保存していない図(Git を読まない) */
 export type DiffUnavailableReason = GitUnavailableReason | "unsaved";
@@ -29,10 +29,23 @@ export type DiffBaseline =
   /** 前の版を YAML として読めない。text は「n 行目」を出すため */
   | { status: "invalid"; path: string; base: GitBase; text: string; issues: Issue[] };
 
+/** そのファイルを変えたコミットの一覧(比べる相手を選ぶ。変更の一覧を開いたときに読む) */
+export type DiffHistory =
+  | { status: "idle" }
+  | { status: "loading"; path: string }
+  | { status: "ready"; path: string; commits: GitCommitInfo[] }
+  | { status: "unavailable"; path: string; detail?: string };
+
 export interface DiffState {
   /** 「差分」がオンか(アプリには覚えない) */
   enabled: boolean;
   baseline: DiffBaseline;
+  /**
+   * 比べる相手に選んだコミット(undefined は最後のコミット。コミットしたら追う)。差分を消す・別のファイルを
+   * 開くと戻る(アプリには覚えない)
+   */
+  pinned?: string;
+  history: DiffHistory;
   /** 今の図との差分(読めていて、比べられる図があるときだけ) */
   diff?: TopologyDiff;
   /** diff の件数(diff と一緒に作るので、参照が安定している) */
@@ -46,6 +59,11 @@ export interface DiffState {
    * 比べる相手(baseline.before)が変わると空に戻す
    */
   ghostPositions: ReadonlyMap<string, Position>;
+  /** 比べる相手に選んだコミットを変える(undefined で最後のコミット) */
+  setPinned(commit: string | undefined): void;
+  setHistory(history: DiffHistory): void;
+  /** 選んだコミットとコミットの一覧を消す(別のファイルを開いたとき) */
+  resetChoice(): void;
   /** オンにする */
   enable(baseline: DiffBaseline): void;
   /** オフにする(比べる相手と差分も消す) */
@@ -65,6 +83,7 @@ export interface DiffState {
 }
 
 const NO_GHOSTS: ReadonlyMap<string, Position> = new Map();
+const NO_HISTORY: DiffHistory = { status: "idle" };
 
 const NO_DIFF = {
   diff: undefined,
@@ -88,14 +107,41 @@ export function createDiffStore() {
   return createStore<DiffState>()((set, get) => ({
     enabled: false,
     baseline: { status: "idle" },
+    history: NO_HISTORY,
     ghostPositions: NO_GHOSTS,
 
+    setPinned(commit) {
+      if (get().pinned !== commit) set({ pinned: commit });
+    },
+
+    setHistory(history) {
+      set({ history });
+    },
+
+    resetChoice() {
+      set({ pinned: undefined, history: NO_HISTORY });
+    },
+
     enable(baseline) {
-      set({ enabled: true, baseline, ...NO_DIFF, ghostPositions: NO_GHOSTS });
+      set({
+        enabled: true,
+        baseline,
+        ...NO_DIFF,
+        ghostPositions: NO_GHOSTS,
+        pinned: undefined,
+        history: NO_HISTORY,
+      });
     },
 
     disable() {
-      set({ enabled: false, baseline: { status: "idle" }, ...NO_DIFF, ghostPositions: NO_GHOSTS });
+      set({
+        enabled: false,
+        baseline: { status: "idle" },
+        ...NO_DIFF,
+        ghostPositions: NO_GHOSTS,
+        pinned: undefined,
+        history: NO_HISTORY,
+      });
     },
 
     setBaseline(baseline, computed) {

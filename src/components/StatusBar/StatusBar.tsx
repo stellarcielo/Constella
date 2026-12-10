@@ -23,6 +23,7 @@ export function StatusBar() {
   const counts = useDiff((s) => s.counts);
   const otherSections = useDiff((s) => s.diff?.otherSections);
   const positions = useDiff((s) => (s.diff ? layoutChangeCount(s.diff.layout) : 0));
+  const pinned = useDiff((s) => s.pinned !== undefined);
   const yamlBroken = useTopology((s) => s.yamlErrors.length > 0);
   const noValidDiagram = useTopology((s) => s.base === undefined);
   const view = diffStatusView({
@@ -33,6 +34,7 @@ export function StatusBar() {
     otherSections,
     yamlBroken,
     noValidDiagram,
+    pinned,
   });
   return (
     <footer className="statusbar">

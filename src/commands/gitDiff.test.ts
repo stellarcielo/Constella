@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { setDeviceLabel } from "../core";
 import { specExample, testCatalog } from "../core/testFixtures";
-import type { GitBaselineResult } from "../platform/git";
+import type { GitBaselineResult, GitHistoryResult } from "../platform/git";
 import { createDiffStore, type DiffState } from "../store/diffStore";
 import { createTopologyStore } from "../store/topologyStore";
 import { createGitDiffCommands } from "./gitDiff";
@@ -14,6 +14,7 @@ const B = "/lab/b.constella.yaml";
 interface Deferred {
   path: string;
   knownSha: string | undefined;
+  commit: string | undefined;
   resolve(result: GitBaselineResult): void;
   reject(error: Error): void;
 }
@@ -29,18 +30,26 @@ function setup(options: { heads?: Record<string, string> } = {}) {
     hold: false,
     failWith: undefined as GitBaselineResult | undefined,
     pending: [] as Deferred[],
+    /** 過去のコミットのときのファイル(コミット ID → 中身) */
+    versions: {} as Record<string, string>,
+    history: { status: "ok", commits: [] } as GitHistoryResult,
   };
-  const answer = (path: string, knownSha: string | undefined): GitBaselineResult => {
+  const answer = (
+    path: string,
+    knownSha: string | undefined,
+    commit?: string,
+  ): GitBaselineResult => {
     if (git.failWith) return git.failWith;
-    if (knownSha === git.headSha) return { status: "unchanged", sha: git.headSha };
-    const text = git.heads[path];
+    const sha = commit ?? git.headSha;
+    if (knownSha === sha) return { status: "unchanged", sha };
+    const text = commit === undefined ? git.heads[path] : git.versions[commit];
     if (text === undefined) return { status: "not-in-commit", detail: "fatal: path" };
     return {
       status: "ok",
       base: {
         kind: "commit",
-        sha: git.headSha,
-        shortSha: git.headSha.slice(0, 7),
+        sha,
+        shortSha: sha.slice(0, 7),
         date: "2026-12-07T10:00:00+09:00",
         author: "t",
         subject: "s",
@@ -48,19 +57,27 @@ function setup(options: { heads?: Record<string, string> } = {}) {
       text,
     };
   };
-  const readGitBaseline = vi.fn((path: string, knownSha?: string): Promise<GitBaselineResult> =>
-    git.hold
-      ? new Promise((resolve, reject) => git.pending.push({ path, knownSha, resolve, reject }))
-      : Promise.resolve(answer(path, knownSha)),
+  const readGitBaseline = vi.fn(
+    (path: string, knownSha?: string, commit?: string): Promise<GitBaselineResult> =>
+      git.hold
+        ? new Promise((resolve, reject) =>
+            git.pending.push({ path, knownSha, commit, resolve, reject }),
+          )
+        : Promise.resolve(answer(path, knownSha, commit)),
   );
+  const readGitHistory = vi.fn((): Promise<GitHistoryResult> => Promise.resolve(git.history));
   const store = createTopologyStore(testCatalog);
   store.getState().openText(specExample, A);
   const diff = createDiffStore();
-  const commands = createGitDiffCommands({ platform: { readGitBaseline }, store, diff });
+  const commands = createGitDiffCommands({
+    platform: { readGitBaseline, readGitHistory },
+    store,
+    diff,
+  });
   /** 止めておいた応答を、git の今の答えで返す */
-  const release = (d: Deferred) => d.resolve(answer(d.path, d.knownSha));
+  const release = (d: Deferred) => d.resolve(answer(d.path, d.knownSha, d.commit));
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-  return { git, store, diff, commands, readGitBaseline, release, flush };
+  return { git, store, diff, commands, readGitBaseline, readGitHistory, release, flush };
 }
 
 describe("Git の差分表示の切り替えと読み直し(SPEC 7.8)", () => {
@@ -77,7 +94,7 @@ describe("Git の差分表示の切り替えと読み直し(SPEC 7.8)", () => {
   it("オンにすると HEAD の版を読み、今の図と比べる", async () => {
     const env = setup();
     await env.commands.toggle();
-    expect(env.readGitBaseline).toHaveBeenCalledWith(A, undefined);
+    expect(env.readGitBaseline).toHaveBeenCalledWith(A, undefined, undefined);
     const s = env.diff.getState();
     expect(s.enabled).toBe(true);
     expect(s.baseline.status).toBe("ready");
@@ -95,7 +112,11 @@ describe("Git の差分表示の切り替えと読み直し(SPEC 7.8)", () => {
     expect(env.readGitBaseline).not.toHaveBeenCalled();
     env.store.getState().markSaved("/lab/new.constella.yaml", "constella: 1\n");
     await env.flush();
-    expect(env.readGitBaseline).toHaveBeenCalledWith("/lab/new.constella.yaml", undefined);
+    expect(env.readGitBaseline).toHaveBeenCalledWith(
+      "/lab/new.constella.yaml",
+      undefined,
+      undefined,
+    );
     expect(env.diff.getState().baseline).toMatchObject({
       status: "unavailable",
       reason: "not-in-commit",
@@ -164,7 +185,7 @@ describe("Git の差分表示の切り替えと読み直し(SPEC 7.8)", () => {
     await env.commands.toggle();
     env.store.getState().openText(specExample, B);
     await env.flush();
-    expect(env.readGitBaseline).toHaveBeenLastCalledWith(B, undefined);
+    expect(env.readGitBaseline).toHaveBeenLastCalledWith(B, undefined, undefined);
     const baseline = env.diff.getState().baseline;
     expect(baseline.status === "ready" && baseline.path).toBe(B);
     expect(baseline.status === "ready" && baseline.text).toContain("label: B");
@@ -191,12 +212,16 @@ describe("Git の差分表示の切り替えと読み直し(SPEC 7.8)", () => {
     const before = env.diff.getState();
     env.store.getState().markSaved(A, `${specExample}\n`);
     await env.flush();
-    expect(env.readGitBaseline).toHaveBeenLastCalledWith(A, SHA1);
+    expect(env.readGitBaseline).toHaveBeenLastCalledWith(A, SHA1, undefined);
     expect(env.diff.getState().baseline).toBe(before.baseline);
     expect(env.diff.getState().diff).toBe(before.diff);
     env.store.getState().markSaved("/lab/c.constella.yaml", specExample);
     await env.flush();
-    expect(env.readGitBaseline).toHaveBeenLastCalledWith("/lab/c.constella.yaml", undefined);
+    expect(env.readGitBaseline).toHaveBeenLastCalledWith(
+      "/lab/c.constella.yaml",
+      undefined,
+      undefined,
+    );
     expect(env.diff.getState().baseline).toMatchObject({ reason: "not-in-commit" });
   });
 
@@ -371,7 +396,7 @@ describe("Git の差分表示の切り替えと読み直し(SPEC 7.8)", () => {
     await env.commands.toggle();
     const before = env.diff.getState();
     await env.commands.refresh();
-    expect(env.readGitBaseline).toHaveBeenLastCalledWith(A, undefined);
+    expect(env.readGitBaseline).toHaveBeenLastCalledWith(A, undefined, undefined);
     expect(env.diff.getState().baseline).toBe(before.baseline);
     expect(env.diff.getState().diff).toBe(before.diff);
   });
@@ -389,7 +414,7 @@ describe("Git の差分表示の切り替えと読み直し(SPEC 7.8)", () => {
     expect(env.readGitBaseline).toHaveBeenCalledTimes(2);
     expect(env.diff.getState().baseline).toMatchObject({ status: "unavailable", reason: "error" });
     env.store.getState().openText(specExample, B);
-    expect(env.readGitBaseline).toHaveBeenLastCalledWith(B, undefined);
+    expect(env.readGitBaseline).toHaveBeenLastCalledWith(B, undefined, undefined);
   });
 
   it("前の版は着いたときのカタログで読み、カタログを戻すと git を呼ばずに読み直す", async () => {
@@ -443,5 +468,73 @@ describe("Git の差分表示の切り替えと読み直し(SPEC 7.8)", () => {
     await env.commands.refresh();
     await env.commands.toggle();
     expect(env.store.getState()).toMatchObject({ yamlText, savedText, dirty });
+  });
+
+  it("比べる相手のコミットを選ぶと、そのコミットの版を読み、固定する(読み直しでは git の中身を読まない)", async () => {
+    const env = setup();
+    env.git.versions[SHA2] = specExample.replace("constella: 1", "constella: 1\n# old");
+    await env.commands.toggle();
+    await env.commands.choose(SHA2);
+    expect(env.readGitBaseline).toHaveBeenLastCalledWith(A, undefined, SHA2);
+    const s = env.diff.getState();
+    expect(s.pinned).toBe(SHA2);
+    expect(
+      s.baseline.status === "ready" && s.baseline.base.kind === "commit" && s.baseline.base.sha,
+    ).toBe(SHA2);
+    // ウィンドウに戻ったとき: 選んだコミットを渡し、同じなので読み直さない(HEAD が進んでも追わない)
+    env.git.headSha = "3".repeat(40);
+    const before = env.diff.getState().baseline;
+    await env.commands.refresh();
+    expect(env.readGitBaseline).toHaveBeenLastCalledWith(A, SHA2, SHA2);
+    expect(env.diff.getState().baseline).toBe(before);
+    // 最後のコミットに戻すと、HEAD を読む
+    await env.commands.choose(undefined);
+    expect(env.readGitBaseline).toHaveBeenLastCalledWith(A, undefined, undefined);
+    expect(env.diff.getState().pinned).toBeUndefined();
+  });
+
+  it("別のファイルを開く・差分を消すと、選んだコミットとコミットの一覧は戻る", async () => {
+    const env = setup({ heads: { [B]: specExample } });
+    env.git.versions[SHA2] = specExample;
+    await env.commands.toggle();
+    await env.commands.loadHistory();
+    await env.commands.choose(SHA2);
+    env.store.getState().openText(specExample, B);
+    await env.flush();
+    expect(env.diff.getState()).toMatchObject({ pinned: undefined, history: { status: "idle" } });
+    expect(env.readGitBaseline).toHaveBeenLastCalledWith(B, undefined, undefined);
+    await env.commands.choose(SHA2);
+    await env.commands.toggle();
+    expect(env.diff.getState()).toMatchObject({ pinned: undefined, history: { status: "idle" } });
+  });
+
+  it("コミットの一覧を読む。一覧を読んだあとは、読み直しのときに一緒に読み直す。古い応答は捨てる", async () => {
+    const env = setup({ heads: { [B]: specExample } });
+    const commit = {
+      sha: SHA2,
+      shortSha: "2222222",
+      date: "2026-12-01T10:00:00+09:00",
+      author: "t",
+      subject: "old",
+    };
+    env.git.history = { status: "ok", commits: [commit] };
+    await env.commands.toggle();
+    await env.commands.loadHistory();
+    expect(env.diff.getState().history).toEqual({ status: "ready", path: A, commits: [commit] });
+    await env.commands.refresh();
+    await env.flush();
+    expect(env.readGitHistory).toHaveBeenCalledTimes(2);
+    // 失敗したとき
+    env.git.history = { status: "error", detail: "boom" };
+    await env.commands.loadHistory();
+    expect(env.diff.getState().history).toEqual({ status: "unavailable", path: A, detail: "boom" });
+    // ファイルを替えたあとに届いた、前のファイルの一覧は捨てる
+    let resolve: (r: GitHistoryResult) => void = () => undefined;
+    env.readGitHistory.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    const pending = env.commands.loadHistory();
+    env.store.getState().openText(specExample, B);
+    resolve({ status: "ok", commits: [commit] });
+    await pending;
+    expect(env.diff.getState().history).toEqual({ status: "idle" });
   });
 });
